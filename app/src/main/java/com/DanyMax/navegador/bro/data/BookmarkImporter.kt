@@ -14,7 +14,7 @@ data class BookmarkImportResult(val added: Int, val skippedDuplicates: Int)
  */
 object BookmarkImporter {
     private val HTML_LINK_REGEX = Regex(
-        """<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>""",
+        """<a\b[^>]*href\s*=\s*(["'])(.*?)\1[^>]*>(.*?)</a>""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
     private val TAG_STRIP_REGEX = Regex("<[^>]+>")
@@ -26,7 +26,7 @@ object BookmarkImporter {
             null
         } ?: return null
 
-        val trimmed = raw.trim()
+        val trimmed = raw.removePrefix("\uFEFF").trim()
         if (trimmed.isEmpty()) return null
 
         val extracted = when {
@@ -51,7 +51,7 @@ object BookmarkImporter {
             sb.appendLine("    <DT><A HREF=\"$safeUrl\">$safeTitle</A>")
         }
         sb.appendLine("</DL><p>")
-        context.contentResolver.openOutputStream(uri)?.use { out ->
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(sb.toString().toByteArray(Charsets.UTF_8))
         } != null
     } catch (_: Exception) {
@@ -61,11 +61,11 @@ object BookmarkImporter {
     private fun parseNetscapeHtml(html: String): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
         HTML_LINK_REGEX.findAll(html).forEach { match ->
-            val href = decodeHtml(match.groupValues[1].trim())
+            val href = decodeHtml(match.groupValues[2].trim())
             if (!href.startsWith("http://", ignoreCase = true) && !href.startsWith("https://", ignoreCase = true)) {
                 return@forEach
             }
-            val rawTitle = TAG_STRIP_REGEX.replace(match.groupValues[2], "").trim()
+            val rawTitle = TAG_STRIP_REGEX.replace(match.groupValues[3], "").trim()
             val title = decodeHtml(rawTitle).replace(Regex("\\s+"), " ").trim()
             out.add(title to href)
         }

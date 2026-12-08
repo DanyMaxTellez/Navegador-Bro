@@ -21,7 +21,7 @@ object BackupManager {
             readJsonObject(File(context.filesDir, "bro_shield.json"))?.let { put("shield", it) }
             readJsonArray(File(context.filesDir, "bro_ai_memory.json"))?.let { put("aiMemory", it) }
         }
-        context.contentResolver.openOutputStream(uri)?.use { out ->
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(root.toString(2).toByteArray(Charsets.UTF_8))
         } != null
     } catch (_: Exception) {
@@ -34,6 +34,7 @@ object BackupManager {
         bookmarksRepo: BookmarksRepository,
         historyRepo: HistoryRepository,
         shieldRepo: ShieldRepository,
+        broAiMemory: com.DanyMax.navegador.bro.ai.BroAiMemory? = null,
     ): Boolean = try {
         val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             ?: return false
@@ -57,6 +58,7 @@ object BackupManager {
         }
         root.optJSONArray("aiMemory")?.let { arr ->
             File(context.filesDir, "bro_ai_memory.json").writeText(arr.toString())
+            broAiMemory?.reload()
         }
         true
     } catch (_: Exception) {

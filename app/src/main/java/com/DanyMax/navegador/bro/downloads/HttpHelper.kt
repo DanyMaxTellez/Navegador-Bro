@@ -32,23 +32,29 @@ object HttpHelper {
         origin: String,
         range: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        allowDefaultCookieJar: Boolean = true,
     ): Pair<Response, HeaderProfile> {
         val profiles = buildProfiles(url, referer, origin)
         var lastResp: Response? = null
         var lastProfile = profiles.first()
 
-        for (profile in profiles) {
-            val resp = executeSingle(url, userAgent, cookie, profile, range, extraHeaders)
-            val code = resp.code
-            if (code in 200..299 || (code != 403 && code != 401)) {
+        try {
+            for (profile in profiles) {
+                val resp = executeSingle(url, userAgent, cookie, profile, range, extraHeaders, allowDefaultCookieJar)
+                val code = resp.code
+                if (code in 200..299 || (code != 403 && code != 401)) {
+                    lastResp?.close()
+                    return resp to profile
+                }
                 lastResp?.close()
-                return resp to profile
+                lastResp = resp
+                lastProfile = profile
             }
+            return (lastResp ?: executeSingle(url, userAgent, cookie, lastProfile, range, extraHeaders, allowDefaultCookieJar)) to lastProfile
+        } catch (t: Throwable) {
             lastResp?.close()
-            lastResp = resp
-            lastProfile = profile
+            throw t
         }
-        return (lastResp ?: executeSingle(url, userAgent, cookie, lastProfile, range, extraHeaders)) to lastProfile
     }
 
     fun executeSingle(
@@ -58,9 +64,10 @@ object HttpHelper {
         profile: HeaderProfile,
         range: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
+        allowDefaultCookieJar: Boolean = true,
     ): Response {
         val freshCookie = cookie.ifBlank {
-            try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+            if (!allowDefaultCookieJar) "" else try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
         }
         val forbidden = setOf("host", "content-length", "connection", "accept-encoding", "cookie", "referer", "origin", "user-agent")
         val req = Request.Builder().url(url).apply {
@@ -68,11 +75,11 @@ object HttpHelper {
             header("Accept", "*/*")
             header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
             extraHeaders.forEach { (k, v) ->
-                if (k.lowercase() !in forbidden && v.isNotBlank()) header(k, v)
+                if (k.lowercase() !in forbidden && v.isNotBlank()) runCatching { header(k, v) }
             }
-            if (freshCookie.isNotBlank()) header("Cookie", freshCookie)
-            if (profile.referer.isNotBlank()) header("Referer", profile.referer)
-            if (profile.origin.isNotBlank()) header("Origin", profile.origin)
+            if (freshCookie.isNotBlank()) runCatching { header("Cookie", freshCookie) }
+            if (profile.referer.isNotBlank()) runCatching { header("Referer", profile.referer) }
+            if (profile.origin.isNotBlank()) runCatching { header("Origin", profile.origin) }
             if (profile.sendSecFetch) {
                 header("Sec-Fetch-Dest", "empty")
                 header("Sec-Fetch-Mode", "cors")

@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,6 +86,7 @@ fun BookmarkTile(
     val bg = Color(bookmark.colorArgb)
     val letter = bookmark.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     val shape = RoundedCornerShape(BroDimens.ShortcutRadius)
+    val outerClip = if (showLabel) RoundedCornerShape(8.dp) else shape
     var anchorPos by remember { mutableStateOf(IntOffset.Zero) }
 
     Column(
@@ -93,7 +95,7 @@ fun BookmarkTile(
                 val p = coords.positionInWindow()
                 anchorPos = IntOffset((p.x + coords.size.width / 2f).toInt(), p.y.toInt())
             }
-            .clip(shape)
+            .clip(outerClip)
             .combinedClickable(onClick = onTap, onLongClick = { onLongPress(anchorPos) }),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -129,7 +131,7 @@ fun BookmarkTile(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (bookmark.host.isNotEmpty()) {
-                        var stage by remember(bookmark.url) { mutableStateOf(0) }
+                        var stage by remember(bookmark.url) { mutableIntStateOf(0) }
                         val iconUrl = when (stage) {
                             0 -> "https://www.google.com/s2/favicons?sz=128&domain=${bookmark.host}"
                             1 -> "https://icons.duckduckgo.com/ip3/${bookmark.host}.ico"

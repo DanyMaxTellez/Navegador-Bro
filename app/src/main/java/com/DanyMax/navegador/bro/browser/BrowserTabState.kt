@@ -29,8 +29,13 @@ class BrowserTab(
     var darkWebMode by mutableStateOf(false)
     var readerMode by mutableStateOf(false)
     val detectedMedia = mutableStateListOf<DetectedMedia>()
+    @Volatile var currentUrl: String = initialUrl
+    @Volatile var currentTitle: String = ""
+    @Volatile var currentUa: String = ""
     @Volatile var lastIframeUrl: String = ""
     @Volatile var awaitingInitialLoad: Boolean = true
+    @Volatile var navigationGen: Long = 0L
+    internal var snifferBridge: MediaSnifferBridge? = null
     var webView: WebView? = null
     private var defaultUa: String = ""
 
@@ -38,7 +43,7 @@ class BrowserTab(
         get() = try { Uri.parse(url).host.orEmpty() } catch (_: Exception) { "" }
 
     val faviconUrl: String
-        get() = if (host.isEmpty()) "" else "https://www.google.com/s2/favicons?sz=128&domain=$host"
+        get() = if (isIncognito || host.isEmpty()) "" else "https://www.google.com/s2/favicons?sz=128&domain=$host"
 
     fun toggleReaderMode() {
         readerMode = !readerMode
@@ -50,6 +55,7 @@ class BrowserTab(
         if (desktopMode) {
             wv.settings.userAgentString = DESKTOP_UA
         }
+        currentUa = wv.settings.userAgentString.orEmpty()
     }
 
     fun toggleDesktopMode() {
@@ -57,12 +63,16 @@ class BrowserTab(
         if (defaultUa.isBlank()) defaultUa = wv.settings.userAgentString.orEmpty()
         desktopMode = !desktopMode
         wv.settings.userAgentString = if (desktopMode) DESKTOP_UA else defaultUa
+        currentUa = wv.settings.userAgentString.orEmpty()
         wv.settings.useWideViewPort = true
         wv.settings.loadWithOverviewMode = true
         val cur = wv.url.orEmpty().ifBlank { url }
         val rewritten = if (desktopMode) toDesktopUrl(cur) else cur
+        clearMedia()
         if (rewritten.isNotBlank() && rewritten != cur) {
             url = rewritten
+            currentUrl = rewritten
+            awaitingInitialLoad = true
             wv.loadUrl(rewritten)
         } else {
             wv.reload()
@@ -105,8 +115,9 @@ class BrowserTab(
         raw
     }
 
-    fun addOrUpdateMedia(item: DetectedMedia) {
+    fun addOrUpdateMedia(item: DetectedMedia, expectedGen: Long = navigationGen) {
         val action = Runnable {
+            if (expectedGen != navigationGen) return@Runnable
             val idx = detectedMedia.indexOfFirst { it.url == item.url }
             if (idx >= 0) {
                 val cur = detectedMedia[idx]
@@ -125,31 +136,46 @@ class BrowserTab(
     }
 
     fun clearMedia() {
+        navigationGen++
         detectedMedia.clear()
         lastIframeUrl = ""
         readerMode = false
     }
 
     fun scanDomMedia() {
-        val ua = webView?.settings?.userAgentString.orEmpty()
+        val ua = currentUa.ifBlank { webView?.settings?.userAgentString.orEmpty() }
+        val gen = navigationGen
         detectedMedia.filter { it.kind == MediaKind.VIDEO && it.quality.isBlank() }.forEach {
             HlsProber.probeAsync(it, ua, this, force = true)
         }
         webView?.evaluateJavascript(MediaDetector.DOM_SCAN_JS) { raw ->
-            MediaDetector.parseDomResult(raw, url, title).forEach { addOrUpdateMedia(it) }
+            MediaDetector.parseDomResult(raw, currentUrl, currentTitle).forEach { addOrUpdateMedia(it, gen) }
         }
     }
 
     fun destroy() {
-        if (isIncognito) {
-            IncognitoProfileManager.destroyTab(id, webView)
-        }
-        webView?.let { wv ->
+        snifferBridge?.close()
+        snifferBridge = null
+        val wv = webView
+        webView = null
+        if (wv != null) {
+            try { wv.removeJavascriptInterface(SnifferJsHook.BRIDGE_NAME) } catch (_: Exception) {}
+            if (isIncognito) {
+                runCatching {
+                    wv.clearCache(true)
+                    wv.clearFormData()
+                    wv.clearHistory()
+                }
+            }
             wv.stopLoading()
             wv.loadUrl("about:blank")
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
             wv.destroy()
         }
-        webView = null
+        if (isIncognito) {
+            IncognitoProfileManager.destroyTab(id, null)
+            HttpsOnlyGuard.clearSessionExceptions()
+        }
     }
 }
 
@@ -189,7 +215,9 @@ class BrowserController {
             isOnHome = false
         } else {
             val tab = tabs[activeIndex]
+            tab.clearMedia()
             tab.url = target
+            tab.currentUrl = target
             tab.progress = 10
             tab.awaitingInitialLoad = true
             tab.webView?.loadUrl(target)
@@ -291,7 +319,12 @@ class BrowserController {
         fun toUrlOrGoogleSearch(raw: String): String? {
             val t = raw.trim()
             if (t.isEmpty()) return null
-            if (t.contains("://")) return t
+            if (t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true)) {
+                return t
+            }
+            if (t.contains("://")) {
+                return BroUrls.GOOGLE_SEARCH + URLEncoder.encode(t, "UTF-8")
+            }
             return if (t.contains(".") && !t.contains(" ")) "https://$t"
             else BroUrls.GOOGLE_SEARCH + URLEncoder.encode(t, "UTF-8")
         }

@@ -17,9 +17,18 @@ object HlsProber {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val probedUrls = Collections.synchronizedSet(mutableSetOf<String>())
 
+    fun clear() {
+        probedUrls.clear()
+    }
+
     fun probeAsync(media: DetectedMedia, userAgent: String, tab: BrowserTab, force: Boolean = false) {
         if (!media.url.substringBefore('?').endsWith(".m3u8", ignoreCase = true)) return
-        if (!force && !probedUrls.add(media.url)) return
+        val isIncognito = tab.isIncognito
+        val gen = tab.navigationGen
+        if (!isIncognito) {
+            if (probedUrls.size > 200) probedUrls.clear()
+            if (!force && !probedUrls.add(media.url)) return
+        }
 
         scope.launch {
             try {
@@ -29,12 +38,17 @@ object HlsProber {
                     cookie = "",
                     referer = media.referer,
                     origin = media.origin,
+                    allowDefaultCookieJar = !isIncognito,
                 )
                 val text = resp.use { r ->
-                    if (!r.isSuccessful) return@launch
+                    if (!r.isSuccessful) {
+                        if (!isIncognito) probedUrls.remove(media.url)
+                        return@launch
+                    }
                     r.body?.string().orEmpty()
                 }
 
+                if (gen != tab.navigationGen) return@launch
                 if (!text.contains("#EXT-X-STREAM-INF")) return@launch
                 val variants = parseMasterVariants(media.url, text)
                 if (variants.isEmpty()) return@launch
@@ -46,7 +60,8 @@ object HlsProber {
                             quality = "$maxLabel · Auto",
                             referer = winning.referer,
                             origin = winning.origin,
-                        )
+                        ),
+                        gen,
                     )
                 }
 
@@ -63,11 +78,12 @@ object HlsProber {
                             referer = winning.referer,
                             origin = winning.origin,
                             subtitle = segName,
-                        )
+                        ),
+                        gen,
                     )
                 }
             } catch (_: Exception) {
-                probedUrls.remove(media.url)
+                if (!isIncognito) probedUrls.remove(media.url)
             }
         }
     }

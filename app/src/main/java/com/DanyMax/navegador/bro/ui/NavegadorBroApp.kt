@@ -16,13 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
@@ -36,6 +35,8 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +56,7 @@ import com.DanyMax.navegador.bro.data.HistoryRepository
 import com.DanyMax.navegador.bro.data.WeatherService
 import com.DanyMax.navegador.bro.downloads.DownloadRepository
 import com.DanyMax.navegador.bro.downloads.DownloadStatus
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import kotlinx.coroutines.launch
 
@@ -108,7 +110,10 @@ fun NavegadorBroApp(
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var webHitTarget by remember { mutableStateOf<WebHitTarget?>(null) }
     val wallpaperFile = remember { java.io.File(ctx.filesDir, "bro_custom_wallpaper.img") }
-    var wallpaperVersion by remember { mutableStateOf(if (wallpaperFile.exists()) 1 else 0) }
+    var wallpaperVersion by remember { mutableIntStateOf(if (wallpaperFile.exists()) 1 else 0) }
+    val appVersion = remember(ctx) {
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty().ifBlank { "2.1.0" }
+    }
 
     val openUrlOrBroAi: (String) -> Unit = { url ->
         if (url == BroBookmark.BRO_AI_URL) {
@@ -128,9 +133,9 @@ fun NavegadorBroApp(
                     wallpaperFile.outputStream().use { output -> input.copyTo(output) }
                 }
                 wallpaperVersion++
-                Toast.makeText(ctx, "Fondo de pantalla actualizado", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, BroI18n.tr("Fondo de pantalla actualizado", "Wallpaper updated", "Fond d'écran mis à jour"), Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
-                Toast.makeText(ctx, "No se pudo cargar la imagen", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, BroI18n.tr("No se pudo cargar la imagen", "Could not load image", "Impossible de charger l'image"), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -140,15 +145,30 @@ fun NavegadorBroApp(
     ) { uri ->
         if (uri != null) {
             val ok = com.DanyMax.navegador.bro.data.BackupManager.exportToUri(ctx, uri)
-            Toast.makeText(ctx, if (ok) "Copia de seguridad guardada" else "Error al guardar la copia", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                ctx,
+                if (ok) BroI18n.tr("Copia de seguridad guardada", "Backup saved", "Sauvegarde enregistrée")
+                else BroI18n.tr("Error al guardar la copia", "Failed to save backup", "Erreur lors de la sauvegarde"),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
     val importBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val ok = com.DanyMax.navegador.bro.data.BackupManager.importFromUri(ctx, uri, bookmarksRepo, historyRepo, shieldRepo)
-            Toast.makeText(ctx, if (ok) "Copia restaurada correctamente" else "Archivo de copia no válido", Toast.LENGTH_SHORT).show()
+            val ok = com.DanyMax.navegador.bro.data.BackupManager.importFromUri(
+                ctx, uri, bookmarksRepo, historyRepo, shieldRepo, broAiMemory = broAiRepo.memory,
+            )
+            if (ok && shieldRepo.needsMigrationRefresh) {
+                scope.launch { shieldRepo.updateAllEnabled() }
+            }
+            Toast.makeText(
+                ctx,
+                if (ok) BroI18n.tr("Copia restaurada correctamente", "Backup restored", "Sauvegarde restaurée")
+                else BroI18n.tr("Archivo de copia no válido", "Invalid backup file", "Fichier de sauvegarde invalide"),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
     val importExternalBookmarksLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -157,10 +177,13 @@ fun NavegadorBroApp(
         if (uri != null) {
             val res = com.DanyMax.navegador.bro.data.BookmarkImporter.importFromUri(ctx, uri, bookmarksRepo)
             val msg = when {
-                res == null -> "No se pudo leer el archivo de marcadores"
-                res.added == 0 && res.skippedDuplicates == 0 -> "No se encontraron marcadores en el archivo"
-                res.skippedDuplicates > 0 -> "${res.added} marcadores importados · ${res.skippedDuplicates} duplicados omitidos"
-                else -> "${res.added} marcadores importados"
+                res == null -> BroI18n.tr("No se pudo leer el archivo de marcadores", "Could not read bookmarks file")
+                res.added == 0 && res.skippedDuplicates == 0 -> BroI18n.tr("No se encontraron marcadores en el archivo", "No bookmarks found in file")
+                res.skippedDuplicates > 0 -> BroI18n.tr(
+                    "${res.added} marcadores importados · ${res.skippedDuplicates} duplicados omitidos",
+                    "${res.added} bookmarks imported · ${res.skippedDuplicates} duplicates skipped",
+                )
+                else -> BroI18n.tr("${res.added} marcadores importados", "${res.added} bookmarks imported")
             }
             Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
         }
@@ -215,6 +238,12 @@ fun NavegadorBroApp(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(activeTab?.id) {
+        showFindInPage = false
+        showMedia = false
+        showPageMenu = false
+    }
+
     androidx.compose.runtime.LaunchedEffect(blockedRedirectUrl) {
         if (blockedRedirectUrl != null) {
             kotlinx.coroutines.delay(5000L)
@@ -237,17 +266,17 @@ fun NavegadorBroApp(
                 customVideoCallback = null
                 onFullscreenVideoChanged(false)
             }
-            showBroAi -> showBroAi = false
-            showPageMenu -> showPageMenu = false
-            showFindInPage -> showFindInPage = false
+            showMedia && activeTab != null -> showMedia = false
             showShieldFilters -> showShieldFilters = false
             showShield -> showShield = false
-            showBookmarks -> showBookmarks = false
-            showTabs -> showTabs = false
-            showDownloads -> showDownloads = false
-            showMedia -> showMedia = false
             showHistory -> showHistory = false
+            showDownloads -> showDownloads = false
+            showTabs -> showTabs = false
+            showBroAi -> showBroAi = false
+            showBookmarks -> showBookmarks = false
+            showPageMenu -> showPageMenu = false
             drawerState.isOpen -> scope.launch { drawerState.close() }
+            showFindInPage && activeTab != null -> showFindInPage = false
             controller.handleBack() -> Unit
             else -> (ctx as? Activity)?.finish()
         }
@@ -293,7 +322,7 @@ fun NavegadorBroApp(
                     onLongPressBookmark = { bm, pos -> actionBookmark = bm to pos },
                 )
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
                     val bookmarked = bookmarksRepo.containsUrl(activeTab.url)
                     if (!isInPipMode) {
                         WebTopBar(
@@ -308,10 +337,10 @@ fun NavegadorBroApp(
                             onToggleBookmark = {
                                 if (bookmarked) {
                                     bookmarksRepo.removeByUrl(activeTab.url)
-                                    Toast.makeText(ctx, "Eliminado de marcadores", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, BroI18n.tr("Eliminado de marcadores", "Removed from bookmarks"), Toast.LENGTH_SHORT).show()
                                 } else {
                                     bookmarksRepo.add(activeTab.title.ifBlank { activeTab.host.ifBlank { activeTab.url } }, activeTab.url)
-                                    Toast.makeText(ctx, "Guardado en marcadores", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, BroI18n.tr("Guardado en marcadores", "Saved to bookmarks"), Toast.LENGTH_SHORT).show()
                                 }
                             },
                             onBurnSession = { showBurnConfirm = true },
@@ -323,7 +352,14 @@ fun NavegadorBroApp(
                             FindInPageBar(webView = activeTab.webView, onClose = { showFindInPage = false })
                         }
                         if (activeTab.progress in 1..99) {
-                            LinearProgressIndicator(progress = { activeTab.progress / 100f }, color = BroColors.AccentBlue, modifier = Modifier.fillMaxWidth().height(2.5.dp))
+                            LinearProgressIndicator(
+                                progress = { activeTab.progress / 100f },
+                                color = BroColors.AccentBlue,
+                                trackColor = Color.Transparent,
+                                drawStopIndicator = {},
+                                gapSize = 0.dp,
+                                modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                            )
                         }
                     }
                     Box(modifier = Modifier.weight(1f)) {
@@ -462,6 +498,7 @@ fun NavegadorBroApp(
                     }
                     if (!isInPipMode) {
                         WebToolbar(
+                            canGoForward = activeTab.canGoForward,
                             onOpenMenu = { scope.launch { drawerState.open() } },
                             onBack = { controller.handleBack() },
                             onHome = { showFindInPage = false; controller.goHome() },
@@ -474,13 +511,15 @@ fun NavegadorBroApp(
             }
 
             customVideoView?.let { videoView ->
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = {
-                        (videoView.parent as? android.view.ViewGroup)?.removeView(videoView)
-                        videoView
-                    },
-                    modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
-                )
+                key(videoView) {
+                    androidx.compose.ui.viewinterop.AndroidView(
+                        factory = {
+                            (videoView.parent as? android.view.ViewGroup)?.removeView(videoView)
+                            videoView
+                        },
+                        modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
+                    )
+                }
             }
 
             if (showPageMenu && activeTab != null) {
@@ -503,12 +542,13 @@ fun NavegadorBroApp(
                     onTranslate = {
                         val wv = activeTab.webView
                         if (wv != null) {
-                            Toast.makeText(ctx, "Traduciendo página...", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, BroI18n.tr("Traduciendo página...", "Translating page...", "Traduction en cours..."), Toast.LENGTH_SHORT).show()
                             scope.launch {
-                                val count = com.DanyMax.navegador.bro.browser.PageTranslator.translatePage(wv, "es")
+                                val count = com.DanyMax.navegador.bro.browser.PageTranslator.translatePage(wv)
                                 Toast.makeText(
                                     ctx,
-                                    if (count > 0) "Página traducida al español" else "No se pudo traducir esta página",
+                                    if (count > 0) BroI18n.tr("Página traducida", "Page translated", "Page traduite")
+                                    else BroI18n.tr("No se pudo traducir esta página", "Could not translate this page", "Impossible de traduire cette page"),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
@@ -518,18 +558,29 @@ fun NavegadorBroApp(
                         activeTab.toggleReaderMode()
                         Toast.makeText(
                             ctx,
-                            if (activeTab.readerMode) "Modo lectura activado" else "Modo lectura desactivado",
+                            if (activeTab.readerMode) BroI18n.tr("Modo lectura activado", "Reader mode enabled")
+                            else BroI18n.tr("Modo lectura desactivado", "Reader mode disabled"),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
                     onFindInPage = { showFindInPage = true },
                     onToggleDesktop = {
                         activeTab.toggleDesktopMode()
-                        Toast.makeText(ctx, if (activeTab.desktopMode) "Versión de escritorio" else "Versión móvil", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            ctx,
+                            if (activeTab.desktopMode) BroI18n.tr("Versión de escritorio", "Desktop site")
+                            else BroI18n.tr("Versión móvil", "Mobile site"),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     onToggleDarkWeb = {
                         activeTab.toggleDarkWebMode()
-                        Toast.makeText(ctx, if (activeTab.darkWebMode) "Modo oscuro web activado" else "Modo oscuro web desactivado", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            ctx,
+                            if (activeTab.darkWebMode) BroI18n.tr("Modo oscuro web activado", "Web dark mode enabled")
+                            else BroI18n.tr("Modo oscuro web desactivado", "Web dark mode disabled"),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     onInstallApp = {
                         scope.launch {
@@ -545,7 +596,7 @@ fun NavegadorBroApp(
                             putExtra(android.content.Intent.EXTRA_SUBJECT, activeTab.title)
                             putExtra(android.content.Intent.EXTRA_TEXT, cleanUrl)
                         }
-                        ctx.startActivity(android.content.Intent.createChooser(intent, "Compartir página"))
+                        ctx.startActivity(android.content.Intent.createChooser(intent, BroI18n.tr("Compartir página", "Share page", "Partager la page")))
                     },
                     onCopyUrl = {
                         val cleanUrl = com.DanyMax.navegador.bro.browser.TrackingCleaner.cleanUrl(activeTab.url)
@@ -553,7 +604,8 @@ fun NavegadorBroApp(
                         cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", cleanUrl))
                         Toast.makeText(
                             ctx,
-                            if (cleanUrl != activeTab.url) "Enlace limpio copiado" else "Enlace copiado",
+                            if (cleanUrl != activeTab.url) BroI18n.tr("Enlace limpio copiado", "Clean link copied")
+                            else BroI18n.tr("Enlace copiado", "Link copied"),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -599,7 +651,11 @@ fun NavegadorBroApp(
                     onNewTab = { controller.goHome() },
                     onToggleIncognito = {
                         val enabled = controller.toggleIncognitoMode()
-                        val msg = if (enabled) "Modo incógnito activado" else "Modo normal · Pestañas incógnito eliminadas"
+                        val msg = if (enabled) {
+                            BroI18n.tr("Modo incógnito activado", "Incognito mode enabled")
+                        } else {
+                            BroI18n.tr("Modo normal · Pestañas incógnito eliminadas", "Normal mode · Incognito tabs cleared")
+                        }
                         Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                     },
                     onCloseAll = { controller.closeAllTabs() },
@@ -615,7 +671,7 @@ fun NavegadorBroApp(
                     onBack = { showHistory = false },
                     onOpenUrl = { showHistory = false; controller.openUrl(it) },
                     onDeleteEntry = { historyRepo.remove(it) },
-                    onClearAll = { historyRepo.clearAll(); Toast.makeText(ctx, "Historial borrado", Toast.LENGTH_SHORT).show() },
+                    onClearAll = { historyRepo.clearAll(); Toast.makeText(ctx, BroI18n.tr("Historial borrado", "History cleared"), Toast.LENGTH_SHORT).show() },
                 )
             }
             AnimatedVisibility(showShield, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
@@ -629,7 +685,7 @@ fun NavegadorBroApp(
                     onOpenFilters = { showShieldFilters = true },
                     onAddWhitelist = { domain ->
                         shieldRepo.addWhitelist(domain)
-                        Toast.makeText(ctx, "Añadido a lista blanca", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, BroI18n.tr("Añadido a lista blanca", "Added to whitelist"), Toast.LENGTH_SHORT).show()
                         val cleanDomain = domain.trim().lowercase().removePrefix("https://").removePrefix("http://")
                             .substringBefore('/').removePrefix("www.")
                         val curHost = activeTab?.host?.removePrefix("www.").orEmpty().lowercase()
@@ -651,7 +707,7 @@ fun NavegadorBroApp(
                             scope.launch {
                                 val n = shieldRepo.updateAllEnabled()
                                 updatingFilters = false
-                                Toast.makeText(ctx, "Filtros actualizados ($n listas)", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(ctx, BroI18n.tr("Filtros actualizados ($n listas)", "Filters updated ($n lists)"), Toast.LENGTH_SHORT).show()
                             }
                         }
                     },
@@ -662,7 +718,12 @@ fun NavegadorBroApp(
                         scope.launch {
                             val ok = shieldRepo.updateSingle(id)
                             updatingFilters = false
-                            Toast.makeText(ctx, if (ok) "Filtro descargado" else "No se pudo descargar el filtro", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                ctx,
+                                if (ok) BroI18n.tr("Filtro descargado", "Filter downloaded")
+                                else BroI18n.tr("No se pudo descargar el filtro", "Could not download filter"),
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
                     },
                     onRemoveCustomList = { shieldRepo.removeCustomList(it) },
@@ -673,6 +734,7 @@ fun NavegadorBroApp(
                     MediaSnifferScreen(
                         items = tab.detectedMedia,
                         userAgent = tab.webView?.settings?.userAgentString.orEmpty(),
+                        isIncognito = tab.isIncognito,
                         onBack = { showMedia = false },
                         onRescan = { tab.scanDomMedia() },
                         onDownload = { m ->
@@ -686,8 +748,9 @@ fun NavegadorBroApp(
                                 referer = ref,
                                 origin = m.origin,
                                 extraHeaders = m.extraHeaders,
+                                isIncognito = tab.isIncognito,
                             )
-                            Toast.makeText(ctx, "Descargando ${m.name}", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, BroI18n.tr("Descargando ${m.name}", "Downloading ${m.name}"), Toast.LENGTH_SHORT).show()
                         },
                     )
                 }
@@ -697,7 +760,9 @@ fun NavegadorBroApp(
 
     actionBookmark?.let { (bm, anchor) ->
         BookmarkActionsSheet(bm, anchor, { actionBookmark = null }, {
-            if (!bookmarksRepo.togglePin(bm.id)) Toast.makeText(ctx, "El dock ya tiene 5 accesos fijados", Toast.LENGTH_SHORT).show()
+            if (!bookmarksRepo.togglePin(bm.id)) {
+                Toast.makeText(ctx, BroI18n.tr("El dock ya tiene 5 accesos fijados", "Dock already has 5 pinned shortcuts"), Toast.LENGTH_SHORT).show()
+            }
         }, { editingBookmark = bm }, { bookmarksRepo.remove(bm.id) })
     }
     if (showAddDialog || editingBookmark != null) {
@@ -714,16 +779,24 @@ fun NavegadorBroApp(
             titleContentColor = androidx.compose.ui.graphics.Color.White,
             textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            title = { Text("¿Quemar sesión?") },
-            text = { Text("Se cerrarán todas las pestañas y se borrarán cookies, caché, almacenamiento web e historial sin dejar rastros.") },
+            title = { Text(BroI18n.tr("¿Quemar sesión?", "Burn session?", "Brûler la session ?")) },
+            text = {
+                Text(
+                    BroI18n.tr(
+                        "Se cerrarán todas las pestañas y se borrarán cookies, caché, almacenamiento web e historial sin dejar rastros.",
+                        "All tabs will be closed and cookies, cache, web storage, and history will be permanently wiped.",
+                        "Tous les onglets seront fermés et les cookies, le cache, le stockage web et l'historique seront effacés.",
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     showBurnConfirm = false
                     com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
-                    Toast.makeText(ctx, "Sesión quemada · Sin rastros", Toast.LENGTH_SHORT).show()
-                }) { Text("Quemar", color = androidx.compose.ui.graphics.Color(0xFFF97316)) }
+                    Toast.makeText(ctx, BroI18n.tr("Sesión quemada · Sin rastros", "Session burned · No traces"), Toast.LENGTH_SHORT).show()
+                }) { Text(BroI18n.tr("Quemar", "Burn", "Brûler"), color = androidx.compose.ui.graphics.Color(0xFFF97316)) }
             },
-            dismissButton = { TextButton(onClick = { showBurnConfirm = false }) { Text("Cancelar", color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },
+            dismissButton = { TextButton(onClick = { showBurnConfirm = false }) { Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },
         )
     }
     pendingAutoDl?.let { dl ->
@@ -736,16 +809,23 @@ fun NavegadorBroApp(
             titleContentColor = androidx.compose.ui.graphics.Color.White,
             textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            title = { Text("¿Permitir descarga?") },
-            text = { Text("Archivo: $guessed\nOrigen: $host") },
+            title = { Text(BroI18n.tr("¿Permitir descarga?", "Allow download?", "Autoriser le téléchargement ?")) },
+            text = { Text(BroI18n.tr("Archivo: $guessed\nOrigen: $host", "File: $guessed\nSource: $host", "Fichier : $guessed\nSource : $host")) },
             confirmButton = {
                 TextButton(onClick = {
                     pendingAutoDl = null
-                    val item = downloadsRepo.enqueue(url, ua, disp, mime)
-                    Toast.makeText(ctx, "Descargando ${item.fileName} (multi-hilo)", Toast.LENGTH_SHORT).show()
-                }) { Text("Descargar", color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) }
+                    val item = downloadsRepo.enqueue(
+                        url = url,
+                        userAgent = ua,
+                        contentDisposition = disp,
+                        mimeType = mime,
+                        referer = activeTab?.currentUrl.orEmpty(),
+                        isIncognito = activeTab?.isIncognito == true,
+                    )
+                    Toast.makeText(ctx, BroI18n.tr("Descargando ${item.fileName} (multi-hilo)", "Downloading ${item.fileName} (multi-thread)"), Toast.LENGTH_SHORT).show()
+                }) { Text(BroI18n.tr("Descargar", "Download", "Télécharger"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) }
             },
-            dismissButton = { TextButton(onClick = { pendingAutoDl = null }) { Text("Bloquear", color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },
+            dismissButton = { TextButton(onClick = { pendingAutoDl = null }) { Text(BroI18n.tr("Bloquear", "Block", "Bloquer"), color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },
         )
     }
     if (showBackup) {
@@ -776,19 +856,26 @@ fun NavegadorBroApp(
             onCopyUrl = { url ->
                 val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
-                Toast.makeText(ctx, "Enlace copiado", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, BroI18n.tr("Enlace copiado", "Link copied"), Toast.LENGTH_SHORT).show()
             },
             onShareUrl = { url ->
                 val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(android.content.Intent.EXTRA_TEXT, url)
                 }
-                ctx.startActivity(android.content.Intent.createChooser(intent, "Compartir enlace"))
+                ctx.startActivity(android.content.Intent.createChooser(intent, BroI18n.tr("Compartir enlace", "Share link")))
             },
             onDownloadImage = { imgUrl ->
                 val ua = activeTab?.webView?.settings?.userAgentString.orEmpty()
-                val item = downloadsRepo.enqueue(imgUrl, ua, "", "image/*")
-                Toast.makeText(ctx, "Descargando ${item.fileName}", Toast.LENGTH_SHORT).show()
+                val item = downloadsRepo.enqueue(
+                    url = imgUrl,
+                    userAgent = ua,
+                    contentDisposition = "",
+                    mimeType = "image/*",
+                    referer = activeTab?.currentUrl.orEmpty(),
+                    isIncognito = activeTab?.isIncognito == true,
+                )
+                Toast.makeText(ctx, BroI18n.tr("Descargando ${item.fileName}", "Downloading ${item.fileName}"), Toast.LENGTH_SHORT).show()
             },
             onSearchImageWithLens = { imgUrl ->
                 val encoded = java.net.URLEncoder.encode(imgUrl, "UTF-8")
@@ -804,10 +891,10 @@ fun NavegadorBroApp(
             titleContentColor = androidx.compose.ui.graphics.Color.White,
             textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            title = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Fondo de pantalla", "Wallpaper", "Fond d'écran")) },
+            title = { Text(BroI18n.tr("Fondo de pantalla", "Wallpaper", "Fond d'écran")) },
             text = {
                 Text(
-                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    BroI18n.tr(
                         "Personaliza el escritorio de Navegador Bro eligiendo una imagen de tu galería o restaura el fondo oficial Familia Bro.",
                         "Customize the Bro Browser home screen with any photo from your gallery or restore the official Familia Bro wallpaper.",
                         "Personnalisez l'écran d'accueil avec une image de votre galerie ou restaurez le fond officiel Familia Bro.",
@@ -818,7 +905,7 @@ fun NavegadorBroApp(
                 TextButton(onClick = {
                     showWallpaperDialog = false
                     pickWallpaperLauncher.launch("image/*")
-                }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Elegir de galería", "Choose from gallery", "Choisir dans la galerie"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) }
+                }) { Text(BroI18n.tr("Elegir de galería", "Choose from gallery", "Choisir dans la galerie"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) }
             },
             dismissButton = {
                 if (hasCustom) {
@@ -826,11 +913,11 @@ fun NavegadorBroApp(
                         showWallpaperDialog = false
                         wallpaperFile.delete()
                         wallpaperVersion = 0
-                        Toast.makeText(ctx, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Fondo original restaurado", "Default wallpaper restored", "Fond par défaut restauré"), Toast.LENGTH_SHORT).show()
-                    }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Restaurar original", "Restore default", "Restaurer par défaut"), color = androidx.compose.ui.graphics.Color(0xFFF472B6)) }
+                        Toast.makeText(ctx, BroI18n.tr("Fondo original restaurado", "Default wallpaper restored", "Fond par défaut restauré"), Toast.LENGTH_SHORT).show()
+                    }) { Text(BroI18n.tr("Restaurar original", "Restore default", "Restaurer par défaut"), color = androidx.compose.ui.graphics.Color(0xFFF472B6)) }
                 } else {
                     TextButton(onClick = { showWallpaperDialog = false }) {
-                        Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted)
+                        Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted)
                     }
                 }
             },
@@ -843,17 +930,17 @@ fun NavegadorBroApp(
             titleContentColor = androidx.compose.ui.graphics.Color.White,
             textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
             shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-            title = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Navegador Bro v2.0", "Bro Browser v2.0", "Navigateur Bro v2.0")) },
+            title = { Text(BroI18n.tr("Navegador Bro v$appVersion", "Bro Browser v$appVersion", "Navigateur Bro v$appVersion")) },
             text = {
                 Text(
-                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    BroI18n.tr(
                         "Navegador Launcher ligero con Bro AI, descargas multi-hilo y Escudo Web.\nFamilia Bro · DanyMax.",
                         "Lightweight Browser Launcher with Bro AI, multi-thread downloads & Web Shield.\nFamilia Bro · DanyMax.",
                         "Navigateur Launcher léger avec Bro AI, téléchargements rapides et Bouclier Web.\nFamilia Bro · DanyMax.",
                     ),
                 )
             },
-            confirmButton = { TextButton(onClick = { showAbout = false }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cerrar", "Close", "Fermer"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) } },
+            confirmButton = { TextButton(onClick = { showAbout = false }) { Text(BroI18n.tr("Cerrar", "Close", "Fermer"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) } },
         )
     }
 }

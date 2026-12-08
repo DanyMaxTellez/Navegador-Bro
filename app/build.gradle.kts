@@ -29,8 +29,8 @@ android {
         applicationId = "com.DanyMax.navegador.bro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "2.0.2"
+        versionCode = 13
+        versionName = "2.1.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -91,6 +91,7 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta2")

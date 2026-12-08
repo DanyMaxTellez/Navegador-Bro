@@ -46,15 +46,24 @@ object IncognitoProfileManager {
             wv?.clearFormData()
             wv?.clearHistory()
         }
-        val profileName = tabToProfile.remove(tabId) ?: return
-        if (!isMultiProfileSupported) return
-        runCatching {
-            val store = ProfileStore.getInstance()
-            store.getProfile(profileName)?.run {
-                cookieManager.removeAllCookies(null)
-                cookieManager.flush()
-                webStorage.deleteAllData()
-                geolocationPermissions.clearAll()
+        val profileName = tabToProfile.remove(tabId)
+        if (profileName != null && isMultiProfileSupported) {
+            runCatching {
+                val store = ProfileStore.getInstance()
+                store.getProfile(profileName)?.run {
+                    cookieManager.removeAllCookies(null)
+                    cookieManager.flush()
+                    webStorage.deleteAllData()
+                    geolocationPermissions.clearAll()
+                }
+                runCatching { store.deleteProfile(profileName) }
+            }
+        } else if (!isMultiProfileSupported) {
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.removeAllCookies(null)
+                cm.flush()
+                android.webkit.WebStorage.getInstance().deleteAllData()
             }
         }
     }

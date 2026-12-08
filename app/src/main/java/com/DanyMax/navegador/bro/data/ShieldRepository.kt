@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
  * Stores downloaded lists in filesDir/filters/ and compiles them into AdBlocker's fast HashSet.
  */
 class ShieldRepository(context: Context) {
+    private val configLock = Any()
     private val configFile = File(context.filesDir, "bro_shield.json")
     private val filtersDir = File(context.filesDir, "filters").apply { mkdirs() }
     private val http = OkHttpClient.Builder()
@@ -83,35 +84,44 @@ class ShieldRepository(context: Context) {
     }
 
     suspend fun updateAllEnabled(): Int = withContext(Dispatchers.IO) {
-        var updatedCount = 0
-        val currentLists = _config.value.lists.toMutableList()
-        for (i in currentLists.indices) {
-            val src = currentLists[i]
-            if (!src.enabled) continue
+        val snapshot = _config.value.lists.filter { it.enabled }
+        val updatedById = HashMap<String, FilterListSource>()
+        for (src in snapshot) {
             val downloaded = downloadAndParse(src)
             if (downloaded != null) {
-                currentLists[i] = downloaded
-                updatedCount++
+                updatedById[src.id] = downloaded
             }
         }
-        updateConfig(_config.value.copy(lists = currentLists))
+        if (updatedById.isNotEmpty()) {
+            synchronized(configLock) {
+                val merged = _config.value.lists.map { cur ->
+                    val dl = updatedById[cur.id]
+                    if (dl != null) cur.copy(lastUpdatedMs = dl.lastUpdatedMs, sizeBytes = dl.sizeBytes, ruleCount = dl.ruleCount)
+                    else cur
+                }
+                updateConfigLocked(_config.value.copy(lists = merged))
+            }
+        }
         needsMigrationRefresh = false
-        updatedCount
+        updatedById.size
     }
 
     suspend fun updateSingle(id: String): Boolean = withContext(Dispatchers.IO) {
-        val list = _config.value.lists.toMutableList()
-        val idx = list.indexOfFirst { it.id == id }
-        if (idx < 0) return@withContext false
-        val downloaded = downloadAndParse(list[idx]) ?: return@withContext false
-        list[idx] = downloaded
-        updateConfig(_config.value.copy(lists = list))
+        val src = _config.value.lists.firstOrNull { it.id == id } ?: return@withContext false
+        val downloaded = downloadAndParse(src) ?: return@withContext false
+        synchronized(configLock) {
+            val merged = _config.value.lists.map { cur ->
+                if (cur.id == id) cur.copy(lastUpdatedMs = downloaded.lastUpdatedMs, sizeBytes = downloaded.sizeBytes, ruleCount = downloaded.ruleCount)
+                else cur
+            }
+            updateConfigLocked(_config.value.copy(lists = merged))
+        }
         true
     }
 
     private fun downloadAndParse(src: FilterListSource): FilterListSource? {
         return try {
-            val req = Request.Builder().url(src.url).header("User-Agent", "NavegadorBro/2.0").build()
+            val req = Request.Builder().url(src.url).header("User-Agent", "NavegadorBro/2.1").build()
             val body = http.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 resp.body?.string().orEmpty()
@@ -191,7 +201,7 @@ class ShieldRepository(context: Context) {
         return globalHosts to thirdPartyHosts
     }
 
-    private fun migrateOrRebuild(cfg: ShieldConfig): ShieldConfig {
+    private fun migrateOrRebuild(cfg: ShieldConfig): ShieldConfig = synchronized(configLock) {
         if (cfg.filterFormatVersion < ShieldConfig.CURRENT_FILTER_FORMAT_VERSION) {
             val hadCached = filtersDir.listFiles()?.any { it.extension == "txt" } == true
             filtersDir.listFiles()?.forEach { if (it.extension == "txt") it.delete() }
@@ -204,13 +214,30 @@ class ShieldRepository(context: Context) {
             val finalCfg = migrated.copy(totalActiveRules = total)
             persistConfig(finalCfg)
             needsMigrationRefresh = hadCached
-            return finalCfg
+            return@synchronized finalCfg
         }
-        val total = rebuildAdBlocker(cfg)
-        return cfg.copy(totalActiveRules = total)
+        var missingCache = false
+        val syncedLists = cfg.lists.map { src ->
+            if (src.ruleCount > 0 && !File(filtersDir, "${src.id}.txt").exists()) {
+                if (src.enabled) missingCache = true
+                src.copy(lastUpdatedMs = 0L, sizeBytes = 0L, ruleCount = 0)
+            } else src
+        }
+        val effective = if (missingCache) cfg.copy(lists = syncedLists) else cfg
+        val total = rebuildAdBlocker(effective)
+        val finalCfg = effective.copy(totalActiveRules = total)
+        if (missingCache) {
+            persistConfig(finalCfg)
+            needsMigrationRefresh = true
+        }
+        finalCfg
     }
 
-    private fun updateConfig(cfg: ShieldConfig) {
+    private fun updateConfig(cfg: ShieldConfig) = synchronized(configLock) {
+        updateConfigLocked(cfg)
+    }
+
+    private fun updateConfigLocked(cfg: ShieldConfig) {
         val total = rebuildAdBlocker(cfg)
         val finalCfg = cfg.copy(totalActiveRules = total)
         _config.value = finalCfg

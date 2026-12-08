@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -109,7 +109,14 @@ fun WebPageMenuPopup(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(title.ifBlank { host.ifBlank { "Página web" } }, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        title.ifBlank { host.ifBlank { com.DanyMax.navegador.bro.i18n.BroI18n.tr("Página web", "Web page", "Page web") } },
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (host.isNotBlank()) {
                         Text(host, color = BroColors.TextMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -126,7 +133,7 @@ fun WebPageMenuPopup(
             ContextRow(Icons.Rounded.FindInPage, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar en la página", "Find in page", "Rechercher dans la page"), active = false) { onDismiss(); onFindInPage() }
             ContextRow(Icons.Rounded.DesktopWindows, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Versión de escritorio", "Desktop site", "Version ordinateur"), active = desktopMode) { onDismiss(); onToggleDesktop() }
             ContextRow(Icons.Rounded.DarkMode, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Modo oscuro en web", "Web dark mode", "Mode sombre web"), active = darkWebMode) { onDismiss(); onToggleDarkWeb() }
-            ContextRow(Icons.Rounded.AddToHomeScreen, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Instalar como app", "Install as app", "Installer en tant qu'app"), active = false) { onDismiss(); onInstallApp() }
+            ContextRow(Icons.AutoMirrored.Rounded.AddToHomeScreen, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Instalar como app", "Install as app", "Installer en tant qu'app"), active = false) { onDismiss(); onInstallApp() }
             ContextRow(Icons.Rounded.Share, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Compartir", "Share", "Partager"), active = false) { onDismiss(); onShare() }
             ContextRow(Icons.Rounded.ContentCopy, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Copiar enlace", "Copy link", "Copier le lien"), active = false) { onDismiss(); onCopyUrl() }
         }

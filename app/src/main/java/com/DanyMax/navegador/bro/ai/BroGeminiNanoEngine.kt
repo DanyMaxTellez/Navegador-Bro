@@ -47,6 +47,8 @@ object BroGeminiNanoEngine {
                 FeatureStatus.DOWNLOADING -> NanoStatus.DOWNLOADING
                 else -> NanoStatus.UNAVAILABLE
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             lastError = t.localizedMessage ?: t.javaClass.simpleName
             NanoStatus.UNAVAILABLE
@@ -54,6 +56,8 @@ object BroGeminiNanoEngine {
     }
 
     suspend fun downloadModel(onProgress: (Int?) -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val job = coroutineContext[Job]
+        activeJob = job
         try {
             var completed = false
             var totalBytes = 0L
@@ -77,8 +81,12 @@ object BroGeminiNanoEngine {
                 }
             }
             completed
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             false
+        } finally {
+            synchronized(lock) { if (activeJob === job) activeJob = null }
         }
     }
 
@@ -86,28 +94,34 @@ object BroGeminiNanoEngine {
         prompt: String,
         onPartialText: ((String) -> Unit)? = null,
     ): String = withContext(Dispatchers.IO) {
-        val client = getOrCreateClient()
-        val req = generateContentRequest(TextPart(prompt.take(9000))) {
-            temperature = 0.25f
-            topK = 20
-        }
-        val sb = StringBuilder()
+        val job = coroutineContext[Job]
+        activeJob = job
         try {
-            client.generateContentStream(req).collect { chunk ->
-                val piece = chunk.candidates.firstOrNull()?.text.orEmpty()
-                if (piece.isNotEmpty()) {
-                    sb.append(piece)
-                    onPartialText?.invoke(sb.toString())
-                }
+            val client = getOrCreateClient()
+            val req = generateContentRequest(TextPart(prompt.take(9000))) {
+                temperature = 0.25f
+                topK = 20
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            // Fallback to single-shot below if stream isn't supported
+            val sb = StringBuilder()
+            try {
+                client.generateContentStream(req).collect { chunk ->
+                    val piece = chunk.candidates.firstOrNull()?.text.orEmpty()
+                    if (piece.isNotEmpty()) {
+                        sb.append(piece)
+                        onPartialText?.invoke(sb.toString())
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Fallback to single-shot below if stream isn't supported
+            }
+            val streamed = sb.toString().trim()
+            if (streamed.isNotEmpty()) return@withContext streamed
+            val resp = client.generateContent(req)
+            resp.candidates.firstOrNull()?.text?.trim().orEmpty()
+        } finally {
+            synchronized(lock) { if (activeJob === job) activeJob = null }
         }
-        val streamed = sb.toString().trim()
-        if (streamed.isNotEmpty()) return@withContext streamed
-        val resp = client.generateContent(req)
-        resp.candidates.firstOrNull()?.text?.trim().orEmpty()
     }
 }

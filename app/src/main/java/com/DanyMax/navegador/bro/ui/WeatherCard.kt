@@ -1,5 +1,6 @@
 package com.DanyMax.navegador.bro.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.DanyMax.navegador.bro.R
 import com.DanyMax.navegador.bro.data.WeatherData
 import com.DanyMax.navegador.bro.data.WeatherService
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import com.DanyMax.navegador.bro.theme.BroDimens
 import kotlinx.coroutines.launch
@@ -42,6 +45,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun WeatherCard(service: WeatherService, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
     var data by remember { mutableStateOf<WeatherData?>(null) }
     var loading by remember { mutableStateOf(false) }
     var showCityDialog by remember { mutableStateOf(false) }
@@ -55,6 +59,8 @@ fun WeatherCard(service: WeatherService, modifier: Modifier = Modifier) {
         loading = false
     }
 
+    val localizedCondition = data?.let { WeatherService.conditionFromWmo(it.code) }
+        ?: BroI18n.tr("CLIMA", "WEATHER", "MÉTÉO")
     val shape = RoundedCornerShape(BroDimens.CardRadius)
     Column(
         modifier = modifier
@@ -74,18 +80,22 @@ fun WeatherCard(service: WeatherService, modifier: Modifier = Modifier) {
             Text(
                 text = data?.let { "${it.tempC.roundToInt()}°C" } ?: "--°C",
                 color = Color.White,
-                fontSize = 28.sp,
+                fontSize = 27.sp,
                 fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Image(
                 painter = painterResource(data?.iconRes ?: R.drawable.weather_03),
-                contentDescription = data?.conditionEs ?: "Clima",
+                contentDescription = localizedCondition,
                 modifier = Modifier.size(30.dp),
             )
         }
         Column {
             Text(
-                text = data?.city?.ifBlank { null } ?: if (loading) com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cargando...", "Loading...", "Chargement...") else com.DanyMax.navegador.bro.i18n.BroI18n.tr("Tocar para ciudad", "Tap for city", "Toucher pour ville"),
+                text = data?.city?.ifBlank { null } ?: if (loading) BroI18n.tr("Cargando...", "Loading...", "Chargement...") else BroI18n.tr("Tocar para ciudad", "Tap for city", "Toucher pour ville"),
                 color = Color(0xE6FFFFFF),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -93,7 +103,7 @@ fun WeatherCard(service: WeatherService, modifier: Modifier = Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = data?.conditionEs ?: com.DanyMax.navegador.bro.i18n.BroI18n.tr("CLIMA", "WEATHER", "MÉTÉO"),
+                text = localizedCondition,
                 color = Color.White,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.ExtraBold,
@@ -111,12 +121,12 @@ fun WeatherCard(service: WeatherService, modifier: Modifier = Modifier) {
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             shape = RoundedCornerShape(20.dp),
-            title = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Ciudad del clima", "Weather city", "Ville météo"), fontWeight = FontWeight.Bold) },
+            title = { Text(BroI18n.tr("Ciudad del clima", "Weather city", "Ville météo"), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = cityText,
                     onValueChange = { cityText = it },
-                    placeholder = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Ej. Madrid, París, New York...", "e.g. New York, London, Madrid...", "Ex. Paris, Montréal, Madrid..."), color = BroColors.TextMuted) },
+                    placeholder = { Text(BroI18n.tr("Ej. Madrid, París, New York...", "e.g. New York, London, Madrid...", "Ex. Paris, Montréal, Madrid..."), color = BroColors.TextMuted) },
                     singleLine = true,
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -132,20 +142,31 @@ fun WeatherCard(service: WeatherService, modifier: Modifier = Modifier) {
                     showCityDialog = false
                     scope.launch {
                         loading = true
-                        service.fetch(null)?.let { data = it }
+                        val fresh = service.fetch(null)
+                        if (fresh != null) {
+                            data = fresh
+                        } else {
+                            Toast.makeText(ctx, BroI18n.tr("No se pudo actualizar el clima", "Could not update weather"), Toast.LENGTH_SHORT).show()
+                        }
                         loading = false
                     }
-                }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Automático", "Automatic", "Automatique"), color = BroColors.TextMuted) }
+                }) { Text(BroI18n.tr("Automático", "Automatic", "Automatique"), color = BroColors.TextMuted) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     showCityDialog = false
+                    val query = cityText.trim().ifEmpty { null }
                     scope.launch {
                         loading = true
-                        service.fetch(cityText.trim().ifEmpty { null })?.let { data = it }
+                        val fresh = service.fetch(query)
+                        if (fresh != null) {
+                            data = fresh
+                        } else {
+                            Toast.makeText(ctx, BroI18n.tr("Ciudad no encontrada o sin conexión", "City not found or offline"), Toast.LENGTH_SHORT).show()
+                        }
                         loading = false
                     }
-                }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Actualizar", "Update", "Mettre à jour"), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
+                }) { Text(BroI18n.tr("Actualizar", "Update", "Mettre à jour"), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
             },
         )
     }

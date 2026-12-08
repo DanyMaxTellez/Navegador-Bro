@@ -1,11 +1,13 @@
 package com.DanyMax.navegador.bro.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -71,12 +73,24 @@ fun WebTopBar(
 ) {
     var editing by remember { mutableStateOf(false) }
     var gainedFocus by remember(editing) { mutableStateOf(false) }
-    var field by remember(currentUrl) {
+    var field by remember {
         mutableStateOf(TextFieldValue(currentUrl, TextRange(0, currentUrl.length)))
     }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+
+    BackHandler(enabled = editing) {
+        editing = false
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+
+    LaunchedEffect(currentUrl, editing) {
+        if (!editing) {
+            field = TextFieldValue(currentUrl, TextRange(0, currentUrl.length))
+        }
+    }
 
     val suggestions = remember(editing, field.text, currentUrl, bookmarks, history) {
         val q = field.text.trim()
@@ -164,6 +178,7 @@ fun WebTopBar(
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clickable(enabled = !editing) {
                         field = TextFieldValue(currentUrl, TextRange(0, currentUrl.length))
                         editing = true

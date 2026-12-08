@@ -4,13 +4,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -19,11 +19,13 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Multi-threaded HLS (.m3u8) stream downloader with Referer/Origin headers
- * and optional AES-128 segment decryption.
+ * Multi-threaded HLS (.m3u8) stream downloader with Referer/Origin headers,
+ * fMP4 (#EXT-X-MAP) support, and per-segment AES-128 decryption.
  */
 class HlsDownloader {
     private data class HlsKey(val bytes: ByteArray, val iv: ByteArray?)
+    private data class HlsSegment(val url: String, val seq: Long, val key: HlsKey?)
+    private data class ParsedPlaylist(val segments: List<HlsSegment>, val initMapUrl: String?)
 
     suspend fun download(
         item: DownloadItem,
@@ -44,15 +46,25 @@ class HlsDownloader {
             }
         }
 
-        val (segments, aesKey) = parseMediaPlaylist(playlistUrl, text, item, profile)
+        val parsed = parseMediaPlaylist(playlistUrl, text, item, profile)
+        val segments = parsed.segments
         if (segments.isEmpty()) throw IllegalStateException("Playlist HLS vacía")
 
         val totalSegs = segments.size
         val tmpSegDir = File(outFile.parentFile, "${item.id}_hls").apply { mkdirs() }
 
+        val initFile = if (!parsed.initMapUrl.isNullOrBlank()) {
+            val f = File(tmpSegDir, "init.mp4")
+            if (!f.exists() || f.length() == 0L) {
+                val initBytes = fetchBytesWithRetry(parsed.initMapUrl, item, profile)
+                f.writeBytes(initBytes)
+            }
+            f
+        } else null
+
         // Resume support: count already-downloaded segments on disk
         var alreadyDone = 0
-        var alreadyBytes = 0L
+        var alreadyBytes = initFile?.length() ?: 0L
         for (i in 0 until totalSegs) {
             val f = File(tmpSegDir, "%06d.ts".format(i))
             if (f.exists() && f.length() > 0L) {
@@ -95,14 +107,14 @@ class HlsDownloader {
         if (alreadyDone > 0) emitProgress(alreadyDone, alreadyBytes, force = true)
 
         coroutineScope {
-            segments.mapIndexed { idx, segUrl ->
+            segments.mapIndexed { idx, seg ->
                 async(Dispatchers.IO) {
                     val segFile = File(tmpSegDir, "%06d.ts".format(idx))
                     if (segFile.exists() && segFile.length() > 0L) return@async
                     semaphore.withPermit {
-                        if (!isActive) return@withPermit
-                        val raw = fetchBytesWithRetry(segUrl, item, profile)
-                        val data = if (aesKey != null) decryptAes128(raw, aesKey, idx) else raw
+                        coroutineContext.ensureActive()
+                        val raw = fetchBytesWithRetry(seg.url, item, profile)
+                        val data = if (seg.key != null) decryptAes128(raw, seg.key, seg.seq) else raw
                         val tmpSeg = File(tmpSegDir, "%06d.tmp".format(idx))
                         tmpSeg.writeBytes(data)
                         if (!tmpSeg.renameTo(segFile)) segFile.writeBytes(data)
@@ -115,7 +127,11 @@ class HlsDownloader {
             }.awaitAll()
         }
 
+        coroutineContext.ensureActive()
         FileOutputStream(outFile).use { out ->
+            if (initFile != null && initFile.exists()) {
+                initFile.inputStream().use { it.copyTo(out) }
+            }
             for (i in 0 until totalSegs) {
                 val f = File(tmpSegDir, "%06d.ts".format(i))
                 if (f.exists()) f.inputStream().use { it.copyTo(out) }
@@ -165,33 +181,53 @@ class HlsDownloader {
         m3u8: String,
         item: DownloadItem,
         profile: HeaderProfile,
-    ): Pair<List<String>, HlsKey?> {
-        val segs = mutableListOf<String>()
-        var key: HlsKey? = null
+    ): ParsedPlaylist {
+        val segs = mutableListOf<HlsSegment>()
+        var currentKey: HlsKey? = null
+        var mediaSeq = 0L
+        var initMapUrl: String? = null
+        val keyCache = HashMap<String, ByteArray>()
+
         for (raw in m3u8.lines()) {
             val l = raw.trim()
             if (l.isEmpty()) continue
-            if (l.startsWith("#EXT-X-KEY") && l.contains("METHOD=AES-128")) {
-                val uri = Regex("""URI="([^"]+)"""").find(l)?.groupValues?.get(1)
-                if (!uri.isNullOrBlank()) {
-                    val keyBytes = fetchBytes(resolveUrl(baseUrl, uri), item, profile)
-                    val ivHex = Regex("""IV=0x([0-9a-fA-F]+)""").find(l)?.groupValues?.get(1)
-                    val iv = ivHex?.let { hexToBytes(it) }
-                    key = HlsKey(keyBytes, iv)
+            when {
+                l.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> {
+                    mediaSeq = l.substringAfter(':').trim().toLongOrNull() ?: 0L
                 }
-            } else if (!l.startsWith("#")) {
-                segs.add(resolveUrl(baseUrl, l))
+                l.startsWith("#EXT-X-MAP:") -> {
+                    val uri = Regex("""URI="([^"]+)"""").find(l)?.groupValues?.get(1)
+                    if (!uri.isNullOrBlank() && initMapUrl == null) {
+                        initMapUrl = resolveUrl(baseUrl, uri)
+                    }
+                }
+                l.startsWith("#EXT-X-KEY:") -> {
+                    if (l.contains("METHOD=NONE", ignoreCase = true)) {
+                        currentKey = null
+                    } else if (l.contains("METHOD=AES-128", ignoreCase = true)) {
+                        val uri = Regex("""URI="([^"]+)"""").find(l)?.groupValues?.get(1)
+                        if (!uri.isNullOrBlank()) {
+                            val resolved = resolveUrl(baseUrl, uri)
+                            val keyBytes = keyCache.getOrPut(resolved) { fetchBytes(resolved, item, profile) }
+                            val ivHex = Regex("""IV=0x([0-9a-fA-F]+)""").find(l)?.groupValues?.get(1)
+                            val iv = ivHex?.let { hexToBytes(it) }
+                            currentKey = HlsKey(keyBytes, iv)
+                        }
+                    }
+                }
+                !l.startsWith("#") -> {
+                    segs.add(HlsSegment(resolveUrl(baseUrl, l), mediaSeq + segs.size, currentKey))
+                }
             }
         }
-        return segs to key
+        return ParsedPlaylist(segs, initMapUrl)
     }
 
-    private fun decryptAes128(data: ByteArray, key: HlsKey, seq: Int): ByteArray {
+    private fun decryptAes128(data: ByteArray, key: HlsKey, seq: Long): ByteArray {
         val iv = key.iv ?: ByteArray(16).apply {
-            this[12] = (seq ushr 24).toByte()
-            this[13] = (seq ushr 16).toByte()
-            this[14] = (seq ushr 8).toByte()
-            this[15] = seq.toByte()
+            for (i in 0 until 8) {
+                this[15 - i] = ((seq ushr (i * 8)) and 0xFF).toByte()
+            }
         }
         val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key.bytes, "AES"), IvParameterSpec(iv))

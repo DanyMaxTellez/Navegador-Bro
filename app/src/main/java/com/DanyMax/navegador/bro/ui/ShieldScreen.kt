@@ -153,7 +153,7 @@ fun ShieldScreen(
             ) {
                 Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Lista blanca", "Whitelist", "Liste blanche"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Sitios donde permites anuncios o redirecciones", "Sites where ads or redirects are allowed", "Sites où les pubs ou redirections sont autorisées"), color = BroColors.TextMuted, fontSize = 12.sp)
-                if (currentSiteHost.isNotBlank() && currentSiteHost !in config.whitelist) {
+                if (currentSiteHost.isNotBlank() && currentSiteHost.lowercase() !in config.whitelist) {
                     Spacer(Modifier.height(8.dp))
                     Button(
                         onClick = { onAddWhitelist(currentSiteHost) },
@@ -162,7 +162,13 @@ fun ShieldScreen(
                     ) {
                         Icon(Icons.Rounded.Add, null, tint = Color(0xFF22D3EE), modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Permitir $currentSiteHost", color = Color(0xFF22D3EE), fontSize = 13.sp)
+                        Text(
+                            com.DanyMax.navegador.bro.i18n.BroI18n.tr("Permitir $currentSiteHost", "Allow $currentSiteHost", "Autoriser $currentSiteHost"),
+                            color = Color(0xFF22D3EE),
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -170,7 +176,13 @@ fun ShieldScreen(
                     OutlinedTextField(
                         value = domainInput,
                         onValueChange = { domainInput = it },
-                        placeholder = { Text("ejemplo.com", color = BroColors.TextMuted, fontSize = 13.sp) },
+                        placeholder = {
+                            Text(
+                                com.DanyMax.navegador.bro.i18n.BroI18n.tr("ejemplo.com", "example.com", "exemple.com"),
+                                color = BroColors.TextMuted,
+                                fontSize = 13.sp,
+                            )
+                        },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
@@ -188,7 +200,7 @@ fun ShieldScreen(
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = BroColors.AccentBlue),
-                    ) { Text("Añadir", color = Color.White) }
+                    ) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Añadir", "Add", "Ajouter"), color = Color.White) }
                 }
                 if (config.whitelist.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))

@@ -12,6 +12,7 @@ import com.DanyMax.navegador.bro.data.HistoryRepository
  * so nothing from untrusted websites remains on the device.
  */
 object SessionBurner {
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun burnAll(context: Context, controller: BrowserController, historyRepo: HistoryRepository) {
         // Clear active WebView caches before destroying tabs
         controller.tabs.forEach { tab ->
@@ -37,8 +38,15 @@ object SessionBurner {
 
         historyRepo.clearAll()
         HlsManifestCache.clear()
+        HlsProber.clear()
         HttpsOnlyGuard.clearSessionExceptions()
         AdBlocker.clearSessionExceptions()
         IncognitoProfileManager.cleanupOrphanedProfiles()
+        runCatching {
+            val loader = coil.Coil.imageLoader(context)
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        }
+        runCatching { java.io.File(context.cacheDir, "camera_uploads").deleteRecursively() }
     }
 }

@@ -5,10 +5,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,6 +19,8 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 
 /**
@@ -26,12 +30,13 @@ import kotlin.coroutines.resume
  * - Patches the DOM progressively batch-by-batch so the whole page translates cleanly in place.
  */
 object PageTranslator {
+    private val tokenGen = AtomicLong(0L)
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .build()
 
-    private const val COLLECT_JS = """
+    private fun buildCollectJs(token: Long): String = """
         (function(){
           try {
             var skip = {SCRIPT:1,STYLE:1,NOSCRIPT:1,CODE:1,PRE:1,TEXTAREA:1,INPUT:1,SVG:1,IFRAME:1};
@@ -48,6 +53,7 @@ object PageTranslator {
               nodes.push(n);
               texts.push(t.slice(0, 700));
             }
+            window.__broTrToken = $token;
             window.__broTrNodes = nodes;
             return JSON.stringify(texts);
           } catch(e) { return '[]'; }
@@ -55,7 +61,10 @@ object PageTranslator {
     """
 
     suspend fun translatePage(webView: WebView, targetLang: String = com.DanyMax.navegador.bro.i18n.BroI18n.currentLang().code): Int {
-        val raw = evalJs(webView, COLLECT_JS) ?: return 0
+        val startUrl = withContext(Dispatchers.Main) { if (webView.isAttachedToWindow) webView.url.orEmpty() else "" }
+        if (startUrl.isBlank()) return 0
+        val token = tokenGen.incrementAndGet()
+        val raw = evalJs(webView, buildCollectJs(token)) ?: return 0
         val texts = parseJsStringArray(raw)
         if (texts.isEmpty()) return 0
 
@@ -67,6 +76,7 @@ object PageTranslator {
             batches.map { batchIndices ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit {
+                        coroutineContext.ensureActive()
                         val origList = batchIndices.map { texts[it] }
                         val trList = translateBatch(origList, targetLang) ?: return@withPermit
                         val patch = JSONObject()
@@ -80,6 +90,7 @@ object PageTranslator {
                         if (patch.length() > 0) {
                             val applyJs = """
                                 (function(map){
+                                  if (window.__broTrToken !== $token) return;
                                   var nodes = window.__broTrNodes || [];
                                   for (var k in map) {
                                     var i = parseInt(k, 10);
@@ -87,7 +98,11 @@ object PageTranslator {
                                   }
                                 })($patch);
                             """.trimIndent()
-                            withContext(Dispatchers.Main) { webView.evaluateJavascript(applyJs, null) }
+                            withContext(Dispatchers.Main) {
+                                if (webView.isAttachedToWindow && webView.url.orEmpty() == startUrl) {
+                                    webView.evaluateJavascript(applyJs, null)
+                                }
+                            }
                         }
                     }
                 }
@@ -114,13 +129,16 @@ object PageTranslator {
         return out
     }
 
-    private fun translateBatch(lines: List<String>, targetLang: String): List<String>? {
+    private suspend fun translateBatch(lines: List<String>, targetLang: String): List<String>? {
         val joined = lines.joinToString("\n")
         val tr = requestTranslationPost(joined, targetLang) ?: return null
         val split = tr.split("\n")
         if (split.size == lines.size) return split
         // Fallback if Google merged/split a line
-        return lines.map { single -> requestTranslationPost(single, targetLang) ?: single }
+        return lines.map { single ->
+            coroutineContext.ensureActive()
+            requestTranslationPost(single, targetLang) ?: single
+        }
     }
 
     private fun requestTranslationPost(text: String, targetLang: String): String? = try {
@@ -147,10 +165,13 @@ object PageTranslator {
     }
 
     private suspend fun evalJs(webView: WebView, script: String): String? =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                webView.evaluateJavascript(script) { res ->
-                    if (cont.isActive) cont.resume(res)
+        withTimeoutOrNull(3000L) {
+            withContext(Dispatchers.Main) {
+                if (!webView.isAttachedToWindow) return@withContext null
+                suspendCancellableCoroutine { cont ->
+                    webView.evaluateJavascript(script) { res ->
+                        if (cont.isActive) cont.resume(res)
+                    }
                 }
             }
         }

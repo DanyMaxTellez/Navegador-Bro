@@ -4,18 +4,18 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -214,7 +214,7 @@ fun BookmarkEditorDialog(
             )
         },
         text = {
-            Column {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -245,13 +245,22 @@ fun BookmarkEditorDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted) } },
         confirmButton = {
-            TextButton(onClick = {
-                val cleanUrl = url.trim()
-                if (cleanUrl.isNotEmpty()) {
+            val cleanUrl = url.trim()
+            val normalizedHost = cleanUrl.removePrefix("https://").removePrefix("http://").substringBefore('/').trim()
+            val canSave = normalizedHost.isNotEmpty()
+            TextButton(
+                enabled = canSave,
+                onClick = {
                     onSave(title.trim(), cleanUrl, category.trim().ifEmpty { "Herramientas" })
-                }
-                onDismiss()
-            }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Guardar", "Save", "Enregistrer"), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
+                    onDismiss()
+                },
+            ) {
+                Text(
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr("Guardar", "Save", "Enregistrer"),
+                    color = if (canSave) Color(0xFF38BDF8) else BroColors.TextMuted,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         },
     )
 }

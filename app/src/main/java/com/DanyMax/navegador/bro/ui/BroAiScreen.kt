@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +74,7 @@ import com.DanyMax.navegador.bro.ai.AiEngineMode
 import com.DanyMax.navegador.bro.ai.BroAiMessage
 import com.DanyMax.navegador.bro.ai.BroAiPageContext
 import com.DanyMax.navegador.bro.ai.BroAiRepository
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import kotlinx.coroutines.launch
 
@@ -99,7 +101,7 @@ fun BroAiScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var engineLabel by remember {
-        mutableStateOf(if (repo.config.engineMode == AiEngineMode.NANO) "Gemini Nano" else "Gemini Nube")
+        mutableStateOf(if (repo.config.engineMode == AiEngineMode.NANO) "Gemini Nano" else BroI18n.tr("Gemini Nube", "Gemini Cloud", "Gemini Cloud"))
     }
 
     val voiceLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -117,8 +119,10 @@ fun BroAiScreen(
         onDispose { repo.releaseResources() }
     }
 
-    LaunchedEffect(messages.size, thinking, pendingAction) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    val lastMsgLen = messages.lastOrNull()?.text?.length ?: 0
+    LaunchedEffect(messages.size, lastMsgLen, thinking, pendingAction != null) {
+        val totalItems = messages.size + (if (pendingAction != null) 1 else 0) + (if (thinking) 1 else 0)
+        if (totalItems > 0) listState.animateScrollToItem(totalItems - 1)
     }
 
     Column(
@@ -156,11 +160,11 @@ fun BroAiScreen(
             IconButton(onClick = { showHistory = true }) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.History, "Historial y memoria", tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = { repo.newChat(); Toast.makeText(ctx, "Nuevo chat", Toast.LENGTH_SHORT).show() }) {
-                Icon(Icons.Rounded.AddComment, "Nuevo chat", tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
+            IconButton(onClick = { repo.newChat(); Toast.makeText(ctx, BroI18n.tr("Nuevo chat", "New chat", "Nouveau chat"), Toast.LENGTH_SHORT).show() }) {
+                Icon(Icons.Rounded.AddComment, BroI18n.tr("Nuevo chat", "New chat", "Nouveau chat"), tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = { showSettings = true }) {
-                Icon(Icons.Rounded.Settings, "Ajustes", tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Settings, BroI18n.tr("Ajustes", "Settings", "Paramètres"), tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
             }
         }
 
@@ -180,23 +184,25 @@ fun BroAiScreen(
                 ) {
                     Image(painterResource(R.drawable.ic_bro_ai_app), null, modifier = Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
                     Spacer(Modifier.height(14.dp))
-                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Hola, soy Bro AI", "Hi, I'm Bro AI", "Bonjour, je suis Bro AI"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(BroI18n.tr("Hola, soy Bro AI", "Hi, I'm Bro AI", "Bonjour, je suis Bro AI"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        BroI18n.tr(
                             "Controlo tus marcadores, categorías, Dock, Escudo Web y memoria personal. Prueba:",
                             "I control your bookmarks, categories, Dock, Web Shield, and personal memory. Try:",
                             "Je gère vos favoris, catégories, Dock, Bouclier Web et mémoire personnelle. Essayez :",
                         ),
                         color = BroColors.TextMuted,
                         fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(16.dp))
                     listOf(
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("¿Cuántos marcadores tengo?", "How many bookmarks do I have?", "Combien de favoris ai-je ?"),
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("Analiza y organiza todos mis sitios web", "Analyze and organize all my websites", "Analyse et organise tous mes sites web"),
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("Audita mis marcadores (duplicados y caídos)", "Audit my bookmarks (duplicates & dead links)", "Vérifie mes favoris (doublons et liens morts)"),
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("¿Qué guardas en mi memoria personal?", "What is in my personal memory?", "Que gardes-tu dans ma mémoire personnelle ?"),
+                        BroI18n.tr("¿Cuántos marcadores tengo?", "How many bookmarks do I have?", "Combien de favoris ai-je ?"),
+                        BroI18n.tr("Analiza y organiza todos mis sitios web", "Analyze and organize all my websites", "Analyse et organise tous mes sites web"),
+                        BroI18n.tr("Audita mis marcadores (duplicados y caídos)", "Audit my bookmarks (duplicates & dead links)", "Vérifie mes favoris (doublons et liens morts)"),
+                        BroI18n.tr("¿Qué guardas en mi memoria personal?", "What is in my personal memory?", "Que gardes-tu dans ma mémoire personnelle ?"),
                     ).forEach { suggestion ->
                         Text(
                             text = suggestion,
@@ -228,7 +234,7 @@ fun BroAiScreen(
                         onCopy = {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Bro AI", msg.text))
-                            Toast.makeText(ctx, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Copiado", "Copied", "Copié"), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, BroI18n.tr("Copiado", "Copied", "Copié"), Toast.LENGTH_SHORT).show()
                         },
                         onSpeak = { repo.speak(msg.id, msg.text) },
                         onOpenUrl = onOpenUrl,
@@ -252,11 +258,11 @@ fun BroAiScreen(
                                     onClick = { repo.confirmPendingAction() },
                                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
                                     modifier = Modifier.weight(1f),
-                                ) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Confirmar", "Confirm", "Confirmer"), color = Color.White, fontSize = 12.5.sp) }
+                                ) { Text(BroI18n.tr("Confirmar", "Confirm", "Confirmer"), color = Color.White, fontSize = 12.5.sp) }
                                 androidx.compose.material3.OutlinedButton(
                                     onClick = { repo.cancelPendingAction() },
                                     modifier = Modifier.weight(1f),
-                                ) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = Color.White, fontSize = 12.5.sp) }
+                                ) { Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = Color.White, fontSize = 12.5.sp) }
                             }
                         }
                     }
@@ -266,7 +272,7 @@ fun BroAiScreen(
                         Row(modifier = Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color(0xFF818CF8))
                             Spacer(Modifier.width(8.dp))
-                            Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Bro AI está trabajando...", "Bro AI is thinking...", "Bro AI réfléchit..."), color = BroColors.TextMuted, fontSize = 12.5.sp)
+                            Text(BroI18n.tr("Bro AI está trabajando...", "Bro AI is thinking...", "Bro AI réfléchit..."), color = BroColors.TextMuted, fontSize = 12.5.sp)
                         }
                     }
                 }
@@ -284,7 +290,7 @@ fun BroAiScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(modifier = Modifier.weight(1f)) {
-                if (input.isEmpty()) Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Pregunta o da una orden a Bro AI...", "Ask or give Bro AI a command...", "Demandez ou donnez un ordre à Bro AI..."), color = BroColors.TextMuted, fontSize = 14.sp)
+                if (input.isEmpty()) Text(BroI18n.tr("Pregunta o da una orden a Bro AI...", "Ask or give Bro AI a command...", "Demandez ou donnez un ordre à Bro AI..."), color = BroColors.TextMuted, fontSize = 14.sp)
                 BasicTextField(
                     value = input,
                     onValueChange = { input = it },
@@ -299,11 +305,11 @@ fun BroAiScreen(
                     try {
                         val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Habla con Bro AI")
+                            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, BroI18n.tr("Habla con Bro AI", "Speak to Bro AI", "Parlez à Bro AI"))
                         }
                         voiceLauncher.launch(intent)
                     } catch (_: Exception) {
-                        Toast.makeText(ctx, "Dictado por voz no disponible", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, BroI18n.tr("Dictado por voz no disponible", "Voice input unavailable", "Dictée vocale indisponible"), Toast.LENGTH_SHORT).show()
                     }
                 },
                 modifier = Modifier.size(34.dp),
@@ -349,8 +355,8 @@ fun BroAiScreen(
             onDismiss = { showSettings = false },
             onOpenApiKeyPage = { onOpenUrl("https://aistudio.google.com/apikey") },
             onSaved = {
-                engineLabel = if (repo.config.engineMode == AiEngineMode.NANO) "Gemini Nano" else "Gemini Nube"
-                Toast.makeText(ctx, "Configuración de Bro AI guardada", Toast.LENGTH_SHORT).show()
+                engineLabel = if (repo.config.engineMode == AiEngineMode.NANO) "Gemini Nano" else BroI18n.tr("Gemini Nube", "Gemini Cloud", "Gemini Cloud")
+                Toast.makeText(ctx, BroI18n.tr("Configuración de Bro AI guardada", "Bro AI settings saved", "Paramètres Bro AI enregistrés"), Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -371,15 +377,28 @@ private fun PageContextBanner(ctx: BroAiPageContext, onClear: () -> Unit, onQuic
             Icon(Icons.Rounded.Language, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text("Web: ${ctx.title}", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("Quitar", color = Color(0xFF38BDF8), fontSize = 11.5.sp, modifier = Modifier.clickable(onClick = onClear))
+            Text(
+                BroI18n.tr("Quitar", "Remove", "Retirer"),
+                color = Color(0xFF38BDF8),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onClear)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                "Resumir página" to "Resume esta página en puntos clave claros.",
-                "Explicar sencillo" to "Explícame el contenido de esta página de forma sencilla.",
-                "Pasos / datos" to "Extrae los pasos, requisitos o datos más importantes de esta página.",
-                "Investigar más" to "Busca en internet más información actualizada sobre el tema de esta página.",
+                BroI18n.tr("Resumir página", "Summarize page", "Résumer la page") to
+                    BroI18n.tr("Resume esta página en puntos clave claros.", "Summarize this page in clear bullet points.", "Résume cette page en points clés clairs."),
+                BroI18n.tr("Explicar sencillo", "Explain simply", "Expliquer simplement") to
+                    BroI18n.tr("Explícame el contenido de esta página de forma sencilla.", "Explain the content of this page simply.", "Explique-moi le contenu de cette page simplement."),
+                BroI18n.tr("Pasos / datos", "Steps / facts", "Étapes / faits") to
+                    BroI18n.tr("Extrae los pasos, requisitos o datos más importantes de esta página.", "Extract the most important steps, requirements, or facts from this page.", "Extrais les étapes, exigences ou données les plus importantes de cette page."),
+                BroI18n.tr("Investigar más", "Research more", "Rechercher plus") to
+                    BroI18n.tr("Busca en internet más información actualizada sobre el tema de esta página.", "Search the web for more up-to-date information on this page's topic.", "Recherche sur Internet des informations plus récentes sur le sujet de cette page."),
             ).forEach { (label, prompt) ->
                 Text(
                     text = label,
@@ -440,14 +459,30 @@ private fun ChatBubble(
                         }
                     }
                 }
-                Row(modifier = Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Rounded.ContentCopy, "Copiar", tint = BroColors.TextMuted, modifier = Modifier.size(16.dp).clickable(onClick = onCopy))
-                    Icon(
-                        imageVector = if (isSpeaking) androidx.compose.material.icons.Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = if (isSpeaking) "Detener lectura" else "Leer",
-                        tint = if (isSpeaking) Color(0xFF818CF8) else BroColors.TextMuted,
-                        modifier = Modifier.size(17.dp).clickable(onClick = onSpeak),
-                    )
+                Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onCopy),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, BroI18n.tr("Copiar", "Copy", "Copier"), tint = BroColors.TextMuted, modifier = Modifier.size(17.dp))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onSpeak),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeaking) androidx.compose.material.icons.Icons.Rounded.StopCircle else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = if (isSpeaking) BroI18n.tr("Detener lectura", "Stop reading") else BroI18n.tr("Leer", "Read aloud"),
+                            tint = if (isSpeaking) Color(0xFF818CF8) else BroColors.TextMuted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }

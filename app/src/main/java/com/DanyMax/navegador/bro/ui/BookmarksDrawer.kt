@@ -31,12 +31,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -61,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.DanyMax.navegador.bro.data.BroBookmark
 import com.DanyMax.navegador.bro.data.kBroCategories
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import kotlinx.coroutines.launch
 
@@ -150,10 +154,11 @@ fun BookmarksDrawerScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(dynamicCategories) { cat ->
+                        val chipLabel = if (cat == "Todos") BroI18n.tr("Todos", "All", "Tous") else cat
                         FilterChip(
                             selected = cat == activeCategory,
                             onClick = { category = cat },
-                            label = { Text(cat, fontSize = 12.5.sp) },
+                            label = { Text(chipLabel, fontSize = 12.5.sp) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = BroColors.AccentBlue,
                                 selectedLabelColor = Color.White,
@@ -164,13 +169,32 @@ fun BookmarksDrawerScreen(
                     }
                 }
             }
-            items(filtered, key = { it.id }) { bm ->
-                BookmarkTile(
-                    bookmark = bm,
-                    showLabel = true,
-                    onTap = { onClose(); onOpenUrl(bm.url) },
-                    onLongPress = { pos -> onLongPress(bm, pos) },
-                )
+            if (filtered.isEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (query.isNotBlank()) {
+                                BroI18n.tr("No se encontraron marcadores", "No bookmarks found", "Aucun favori trouvé")
+                            } else {
+                                BroI18n.tr("Sin marcadores en esta categoría", "No bookmarks in this category", "Aucun favori dans cette catégorie")
+                            },
+                            color = BroColors.TextMuted,
+                            fontSize = 14.sp,
+                        )
+                    }
+                }
+            } else {
+                items(filtered, key = { it.id }) { bm ->
+                    BookmarkTile(
+                        bookmark = bm,
+                        showLabel = true,
+                        onTap = { onClose(); onOpenUrl(bm.url) },
+                        onLongPress = { pos -> onLongPress(bm, pos) },
+                    )
+                }
             }
         }
 
@@ -200,6 +224,15 @@ fun BookmarksDrawerScreen(
 @Composable
 private fun DrawerSearchHeader(query: String, onQueryChange: (String) -> Unit, onAddClick: () -> Unit, onClose: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+            Icon(
+                Icons.AutoMirrored.Rounded.ArrowBackIos,
+                contentDescription = BroI18n.tr("Volver", "Back", "Retour"),
+                tint = Color.White,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Spacer(Modifier.width(4.dp))
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -207,13 +240,13 @@ private fun DrawerSearchHeader(query: String, onQueryChange: (String) -> Unit, o
                 .clip(RoundedCornerShape(22.dp))
                 .background(BroColors.DrawerSurface)
                 .border(1.dp, BroColors.DockBorder, RoundedCornerShape(22.dp))
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Search, contentDescription = null, tint = BroColors.TextMuted, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar marcadores...", "Search bookmarks...", "Rechercher des favoris..."), color = Color(0x88FFFFFF), fontSize = 14.sp)
+                if (query.isEmpty()) Text(BroI18n.tr("Buscar marcadores...", "Search bookmarks...", "Rechercher des favoris..."), color = Color(0x88FFFFFF), fontSize = 14.sp)
                 BasicTextField(
                     value = query,
                     onValueChange = onQueryChange,
@@ -223,13 +256,18 @@ private fun DrawerSearchHeader(query: String, onQueryChange: (String) -> Unit, o
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = BroI18n.tr("Limpiar", "Clear", "Effacer"), tint = BroColors.TextMuted, modifier = Modifier.size(16.dp))
+                }
+            }
         }
         Spacer(Modifier.width(10.dp))
         Box(
             modifier = Modifier.size(44.dp).clip(CircleShape).background(BroColors.AccentBlue).clickable(onClick = onAddClick),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Add, contentDescription = "Añadir marcador", tint = Color.White)
+            Icon(Icons.Rounded.Add, contentDescription = BroI18n.tr("Añadir marcador", "Add bookmark", "Ajouter un favori"), tint = Color.White)
         }
     }
 }

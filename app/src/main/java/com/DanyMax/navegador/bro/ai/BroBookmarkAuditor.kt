@@ -15,6 +15,7 @@ data class BookmarkAuditReport(
     val totalChecked: Int,
     val duplicates: List<BroBookmark>,
     val deadLinks: List<Pair<BroBookmark, String>>,
+    val offlineDetected: Boolean = false,
 )
 
 /**
@@ -40,6 +41,15 @@ object BroBookmarkAuditor {
             if (!seen.add(key)) duplicates.add(bm) else unique.add(bm)
         }
 
+        if (unique.isNotEmpty() && !hasInternetConnectivity()) {
+            return@withContext BookmarkAuditReport(
+                totalChecked = candidates.size,
+                duplicates = duplicates,
+                deadLinks = emptyList(),
+                offlineDetected = true,
+            )
+        }
+
         val dead = ArrayList<Pair<BroBookmark, String>>()
         // Check in batches of 8 for fast parallel verification without flooding sockets
         unique.chunked(8).forEach { batch ->
@@ -53,11 +63,23 @@ object BroBookmarkAuditor {
             }
             results.filterNotNull().forEach { dead.add(it) }
         }
+        val allNetworkFailed = unique.size >= 2 && dead.size == unique.size &&
+            dead.all { it.second == "Dominio caído" || it.second == "Sin conexión" }
         BookmarkAuditReport(
             totalChecked = candidates.size,
             duplicates = duplicates,
-            deadLinks = dead,
+            deadLinks = if (allNetworkFailed) emptyList() else dead,
+            offlineDetected = allNetworkFailed,
         )
+    }
+
+    private fun hasInternetConnectivity(): Boolean {
+        return try {
+            val req = Request.Builder().url("https://clients3.google.com/generate_204").head().build()
+            http.newCall(req).execute().use { it.code in 200..399 }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun checkLink(url: String): String? {

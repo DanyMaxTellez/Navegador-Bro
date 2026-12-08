@@ -123,6 +123,9 @@ fun DownloadsScreen(
 
     if (showAddDialog) {
         var urlText by remember { mutableStateOf("https://") }
+        val trimmedUrl = urlText.trim()
+        val isValidUrl = (trimmedUrl.startsWith("http://", ignoreCase = true) || trimmedUrl.startsWith("https://", ignoreCase = true)) &&
+            trimmedUrl.substringAfter("://").substringBefore('/').isNotBlank()
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             containerColor = Color(0xFF141E30),
@@ -149,11 +152,19 @@ fun DownloadsScreen(
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted) } },
             confirmButton = {
-                TextButton(onClick = {
-                    val u = urlText.trim()
-                    if (u.startsWith("http://") || u.startsWith("https://")) onAddUrl(u)
-                    showAddDialog = false
-                }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Descargar", "Download", "Télécharger"), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
+                TextButton(
+                    enabled = isValidUrl,
+                    onClick = {
+                        onAddUrl(trimmedUrl)
+                        showAddDialog = false
+                    },
+                ) {
+                    Text(
+                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("Descargar", "Download", "Télécharger"),
+                        color = if (isValidUrl) Color(0xFF38BDF8) else BroColors.TextMuted,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             },
         )
     }
@@ -224,6 +235,8 @@ private fun DownloadCard(
                         progress = { seg.progress },
                         color = accent,
                         trackColor = Color(0x33FFFFFF),
+                        drawStopIndicator = {},
+                        gapSize = 0.dp,
                         modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)),
                     )
                 }
@@ -233,6 +246,8 @@ private fun DownloadCard(
                 progress = { if (item.status == DownloadStatus.COMPLETED) 1f else item.progress },
                 color = accent,
                 trackColor = Color(0x33FFFFFF),
+                drawStopIndicator = {},
+                gapSize = 0.dp,
                 modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
             )
         }

@@ -109,7 +109,17 @@ fun BroAiHistoryDialog(
                 }
             } else {
                 if (notes.isEmpty()) {
-                    Text("Dile a Bro AI \"Recuerda que...\" o \"Guarda esta nota...\" para guardar preferencias privadas aquí.", color = BroColors.TextMuted, fontSize = 12.5.sp, modifier = Modifier.padding(vertical = 18.dp))
+                    Text(
+                        com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                            "Dile a Bro AI \"Recuerda que...\" o \"Guarda esta nota...\" para guardar preferencias privadas aquí.",
+                            "Tell Bro AI \"Remember that...\" to save private preferences here.",
+                            "Dites à Bro AI \"Retiens que...\" pour enregistrer des préférences privées ici.",
+                        ),
+                        color = BroColors.TextMuted,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(vertical = 18.dp),
+                    )
                 } else {
                     LazyColumn(modifier = Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         itemsIndexed(notes) { idx, note ->
@@ -150,12 +160,12 @@ private fun TabPill(
             .background(if (selected) Color(0x33818CF8) else BroColors.DrawerSurface)
             .border(1.dp, if (selected) Color(0xFF818CF8) else BroColors.DockBorder, shape)
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = if (selected) Color(0xFFC084FC) else BroColors.TextMuted, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

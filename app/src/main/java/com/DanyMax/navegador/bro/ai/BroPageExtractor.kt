@@ -1,7 +1,10 @@
 package com.DanyMax.navegador.bro.ai
 
 import android.webkit.WebView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONTokener
 import kotlin.coroutines.resume
 
@@ -20,17 +23,26 @@ object BroPageExtractor {
 
     suspend fun extract(webView: WebView?, title: String, url: String): BroAiPageContext {
         if (webView == null) return BroAiPageContext(title, url, "")
-        val text = suspendCancellableCoroutine<String> { cont ->
-            webView.evaluateJavascript(EXTRACT_JS) { raw ->
-                val decoded = try {
-                    if (raw == null || raw == "null") ""
-                    else JSONTokener(raw).nextValue()?.toString().orEmpty()
-                } catch (_: Exception) {
-                    ""
+        val text = withTimeoutOrNull(3000L) {
+            withContext(Dispatchers.Main) {
+                if (!webView.isAttachedToWindow) return@withContext ""
+                suspendCancellableCoroutine<String> { cont ->
+                    try {
+                        webView.evaluateJavascript(EXTRACT_JS) { raw ->
+                            val decoded = try {
+                                if (raw == null || raw == "null") ""
+                                else JSONTokener(raw).nextValue()?.toString().orEmpty()
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            if (cont.isActive) cont.resume(decoded)
+                        }
+                    } catch (_: Exception) {
+                        if (cont.isActive) cont.resume("")
+                    }
                 }
-                if (cont.isActive) cont.resume(decoded)
             }
-        }
+        }.orEmpty()
         return BroAiPageContext(
             title = title.ifBlank { url },
             url = url,

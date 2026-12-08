@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.DanyMax.navegador.bro.data.FilterListSource
 import com.DanyMax.navegador.bro.downloads.formatBytes
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -78,18 +79,24 @@ fun ShieldFiltersSubScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = BroI18n.tr("Volver", "Back", "Retour"), tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Text("Filtros de anuncios", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            Text(
+                BroI18n.tr("Filtros de anuncios", "Ad filter lists", "Listes de filtres"),
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f),
+            )
             if (updating) {
                 CircularProgressIndicator(color = Color(0xFF22D3EE), strokeWidth = 2.5.dp, modifier = Modifier.padding(10.dp).size(22.dp))
             } else {
                 IconButton(onClick = onUpdateAll) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Actualizar filtros", tint = Color(0xFF22D3EE))
+                    Icon(Icons.Rounded.Refresh, contentDescription = BroI18n.tr("Actualizar filtros", "Update filters", "Mettre à jour"), tint = Color(0xFF22D3EE))
                 }
             }
             IconButton(onClick = { showAddDialog = true }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Añadir filtro", tint = Color.White)
+                Icon(Icons.Rounded.Add, contentDescription = BroI18n.tr("Añadir filtro", "Add filter", "Ajouter un filtre"), tint = Color.White)
             }
         }
         LazyColumn(
@@ -125,11 +132,11 @@ fun ShieldFiltersSubScreen(
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             shape = RoundedCornerShape(20.dp),
-            title = { Text("Añadir lista de filtros", fontWeight = FontWeight.Bold) },
+            title = { Text(BroI18n.tr("Añadir lista de filtros", "Add filter list", "Ajouter une liste de filtres"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre (ej. AdGuard)") }, singleLine = true, colors = fieldColors)
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL del archivo .txt") }, singleLine = true, colors = fieldColors)
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(BroI18n.tr("Nombre (ej. AdGuard)", "Name (e.g. AdGuard)", "Nom (ex. AdGuard)")) }, singleLine = true, colors = fieldColors)
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text(BroI18n.tr("URL del archivo .txt", "Filter .txt URL", "URL du fichier .txt")) }, singleLine = true, colors = fieldColors)
                 }
             },
             confirmButton = {
@@ -138,9 +145,9 @@ fun ShieldFiltersSubScreen(
                         onAddCustomList(name, url)
                         showAddDialog = false
                     }
-                }) { Text("Añadir y descargar", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
+                }) { Text(BroI18n.tr("Añadir y descargar", "Add & download", "Ajouter et télécharger"), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancelar", color = BroColors.TextMuted) } },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted) } },
         )
     }
 }
@@ -149,10 +156,11 @@ fun ShieldFiltersSubScreen(
 private fun FilterListRow(src: FilterListSource, onToggle: () -> Unit, onRemove: (() -> Unit)?) {
     val shape = RoundedCornerShape(16.dp)
     val meta = remember(src.lastUpdatedMs, src.sizeBytes, src.ruleCount) {
-        if (src.lastUpdatedMs == 0L) "Sin descargar · Toca ↻ para actualizar"
-        else {
+        if (src.lastUpdatedMs == 0L) {
+            BroI18n.tr("Sin descargar · Toca ↻ para actualizar", "Not downloaded · Tap ↻ to update", "Non téléchargée · Appuyez sur ↻")
+        } else {
             val d = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(src.lastUpdatedMs))
-            "$d · ${formatBytes(src.sizeBytes)} · ${src.ruleCount} reglas"
+            "$d · ${formatBytes(src.sizeBytes)} · ${src.ruleCount} ${BroI18n.tr("reglas", "rules", "règles")}"
         }
     }
     Row(
@@ -178,7 +186,7 @@ private fun FilterListRow(src: FilterListSource, onToggle: () -> Unit, onRemove:
         }
         if (onRemove != null) {
             IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = BroI18n.tr("Eliminar", "Delete", "Supprimer"), tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
             }
         }
         Switch(

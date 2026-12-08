@@ -1,6 +1,10 @@
 package com.DanyMax.navegador.bro.ai
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -57,6 +61,8 @@ object BroGeminiCloudEngine {
                 return@withContext streamWithFallbacks(
                     cleanKey, preferredModel, systemInstruction, history, userPrompt, useWebSearch, onChunk,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {}
         }
 
@@ -68,6 +74,7 @@ object BroGeminiCloudEngine {
 
         var lastError: Exception? = null
         for (model in candidates.take(6)) {
+            currentCoroutineContext().ensureActive()
             if (model == preferredModel) continue
             try {
                 val res = streamWithFallbacks(
@@ -75,6 +82,8 @@ object BroGeminiCloudEngine {
                 )
                 onModelSelected(model)
                 return@withContext res
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }
@@ -83,10 +92,12 @@ object BroGeminiCloudEngine {
         throw lastError ?: IllegalStateException("No se encontró ningún modelo Gemini disponible.")
     }
 
-    private fun discoverAvailableModels(apiKey: String): List<String> {
+    private suspend fun discoverAvailableModels(apiKey: String): List<String> {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
+        val call = http.newCall(Request.Builder().url(url).get().build())
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
         return try {
-            val url = "https://generativelanguage.googleapis.com/v1beta/models?key=$apiKey"
-            http.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) return emptyList()
                 val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("models") ?: return emptyList()
                 val valid = ArrayList<String>()
@@ -113,15 +124,19 @@ object BroGeminiCloudEngine {
                     .sortedByDescending { extractVersion(it) }
                 (flash + other).distinct()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             emptyList()
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 
     private fun extractVersion(modelName: String): Double =
         VERSION_REGEX.find(modelName)?.value?.toDoubleOrNull() ?: 0.0
 
-    private fun streamWithFallbacks(
+    private suspend fun streamWithFallbacks(
         apiKey: String,
         model: String,
         systemInstruction: String,
@@ -133,6 +148,8 @@ object BroGeminiCloudEngine {
         val tryThinkingZero = model.contains("flash", ignoreCase = true)
         return try {
             callStreamModel(apiKey, model, systemInstruction, history, userPrompt, useWebSearch, tryThinkingZero, onChunk)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Fallback without thinkingConfig or google_search if model rejects optional params
             if (tryThinkingZero || useWebSearch) {
@@ -143,7 +160,7 @@ object BroGeminiCloudEngine {
         }
     }
 
-    private fun callStreamModel(
+    private suspend fun callStreamModel(
         apiKey: String,
         model: String,
         systemInstruction: String,
@@ -190,44 +207,52 @@ object BroGeminiCloudEngine {
 
         val fullText = StringBuilder()
         val sources = ArrayList<BroAiSource>()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                val raw = resp.body?.string().orEmpty()
-                val msg = try { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
-                throw IllegalStateException(msg.ifBlank { "Error HTTP ${resp.code}" })
-            }
-            val reader = resp.body?.charStream()?.buffered() ?: throw IllegalStateException("Stream vacío")
-            reader.useLines { lines ->
-                for (line in lines) {
-                    if (!line.startsWith("data:")) continue
-                    val data = line.removePrefix("data:").trim()
-                    if (data.isEmpty() || data == "[DONE]") continue
-                    val json = try { JSONObject(data) } catch (_: Exception) { continue }
-                    val cand = json.optJSONArray("candidates")?.optJSONObject(0) ?: continue
-                    val parts = cand.optJSONObject("content")?.optJSONArray("parts")
-                    var appended = false
-                    if (parts != null) {
-                        for (i in 0 until parts.length()) {
-                            val t = parts.optJSONObject(i)?.optString("text").orEmpty()
-                            if (t.isNotEmpty()) {
-                                fullText.append(t)
-                                appended = true
+        val call = http.newCall(req)
+        val ctx = currentCoroutineContext()
+        val cancelHandle = ctx[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
+        try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val raw = resp.body?.string().orEmpty()
+                    val msg = try { JSONObject(raw).optJSONObject("error")?.optString("message").orEmpty() } catch (_: Exception) { "" }
+                    throw IllegalStateException(msg.ifBlank { "Error HTTP ${resp.code}" })
+                }
+                val reader = resp.body?.charStream()?.buffered() ?: throw IllegalStateException("Stream vacío")
+                reader.useLines { lines ->
+                    for (line in lines) {
+                        ctx.ensureActive()
+                        if (!line.startsWith("data:")) continue
+                        val data = line.removePrefix("data:").trim()
+                        if (data.isEmpty() || data == "[DONE]") continue
+                        val json = try { JSONObject(data) } catch (_: Exception) { continue }
+                        val cand = json.optJSONArray("candidates")?.optJSONObject(0) ?: continue
+                        val parts = cand.optJSONObject("content")?.optJSONArray("parts")
+                        var appended = false
+                        if (parts != null) {
+                            for (i in 0 until parts.length()) {
+                                val t = parts.optJSONObject(i)?.optString("text").orEmpty()
+                                if (t.isNotEmpty()) {
+                                    fullText.append(t)
+                                    appended = true
+                                }
                             }
                         }
-                    }
-                    if (appended) onChunk(fullText.toString())
+                        if (appended) onChunk(fullText.toString())
 
-                    val chunks = cand.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")
-                    if (chunks != null) {
-                        for (i in 0 until chunks.length()) {
-                            val web = chunks.optJSONObject(i)?.optJSONObject("web") ?: continue
-                            val u = web.optString("uri").trim()
-                            val t = web.optString("title").trim().ifBlank { u }
-                            if (u.startsWith("http")) sources.add(BroAiSource(t.take(44), u))
+                        val chunks = cand.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")
+                        if (chunks != null) {
+                            for (i in 0 until chunks.length()) {
+                                val web = chunks.optJSONObject(i)?.optJSONObject("web") ?: continue
+                                val u = web.optString("uri").trim()
+                                val t = web.optString("title").trim().ifBlank { u }
+                                if (u.startsWith("http")) sources.add(BroAiSource(t.take(44), u))
+                            }
                         }
                     }
                 }
             }
+        } finally {
+            cancelHandle?.dispose()
         }
         val finalStr = fullText.toString().trim()
         if (finalStr.isEmpty()) throw IllegalStateException("Respuesta vacía de Gemini")

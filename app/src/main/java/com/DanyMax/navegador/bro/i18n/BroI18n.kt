@@ -21,7 +21,7 @@ object BroI18n {
 
     fun locale(): Locale = Locale.forLanguageTag(currentLang().tag)
 
-    fun tr(es: String, en: String, fr: String): String = when (currentLang()) {
+    fun tr(es: String, en: String, fr: String = en): String = when (currentLang()) {
         BroLang.ES -> es
         BroLang.EN -> en
         BroLang.FR -> fr

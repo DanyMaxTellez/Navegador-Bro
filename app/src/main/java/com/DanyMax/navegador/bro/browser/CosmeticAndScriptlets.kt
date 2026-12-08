@@ -39,13 +39,21 @@ object CosmeticAndScriptlets {
             }
             setInterval(function(){
               try {
+                if (document.hidden) return;
                 var skip = document.querySelector('.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-skip-ad-button');
                 if (skip) skip.click();
                 var player = document.querySelector('.html5-video-player');
                 var video = document.querySelector('video');
-                if (player && video && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
-                  video.muted = true;
+                var isAd = !!(player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')));
+                if (video && isAd) {
+                  if (!video.muted) {
+                    window.__broMutedByAd = true;
+                    video.muted = true;
+                  }
                   if (isFinite(video.duration) && video.duration > 0) video.currentTime = video.duration;
+                } else if (video && window.__broMutedByAd) {
+                  video.muted = false;
+                  window.__broMutedByAd = false;
                 }
               } catch(_) {}
             }, 600);
@@ -56,8 +64,8 @@ object CosmeticAndScriptlets {
     fun applyIfAllowed(webView: WebView?, pageUrl: String) {
         if (webView == null || !AdBlocker.enabled || AdBlocker.isWhitelisted(pageUrl)) return
         webView.evaluateJavascript(COSMETIC_JS, null)
-        val lower = pageUrl.lowercase()
-        if (lower.contains("youtube.com/") || lower.contains("youtu.be/")) {
+        val host = try { android.net.Uri.parse(pageUrl).host?.lowercase().orEmpty() } catch (_: Exception) { "" }
+        if (host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be") {
             webView.evaluateJavascript(YOUTUBE_AD_JS, null)
         }
     }

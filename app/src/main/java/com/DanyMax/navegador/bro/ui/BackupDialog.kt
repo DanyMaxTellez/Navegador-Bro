@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BookmarkAdd
@@ -48,10 +51,12 @@ fun BackupDialog(
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
-                .width(305.dp)
+                .fillMaxWidth()
+                .widthIn(max = 320.dp)
                 .clip(shape)
                 .background(Color(0xFF141E30))
                 .border(1.dp, BroColors.DockBorder, shape)
+                .verticalScroll(rememberScrollState())
                 .padding(vertical = 8.dp),
         ) {
             Row(
@@ -67,7 +72,7 @@ fun BackupDialog(
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Copia de seguridad", "Backup & Restore", "Sauvegarde"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Marcadores, dock, escudo, historial y memoria IA", "Bookmarks, dock, shield, history & AI memory", "Favoris, dock, bouclier, historique et mémoire IA"), color = BroColors.TextMuted, fontSize = 11.sp)
+                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Marcadores, dock, escudo, historial y memoria IA", "Bookmarks, dock, shield, history & AI memory", "Favoris, dock, bouclier, historique et mémoire IA"), color = BroColors.TextMuted, fontSize = 11.sp, lineHeight = 15.sp)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFB7C5E3), modifier = Modifier.size(18.dp))
@@ -127,7 +132,7 @@ private fun BackupActionRow(
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = BroColors.TextMuted, fontSize = 11.5.sp)
+            Text(subtitle, color = BroColors.TextMuted, fontSize = 11.5.sp, lineHeight = 16.sp)
         }
     }
 }

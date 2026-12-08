@@ -77,7 +77,7 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
         }
 
         // 5. Open incognito tab
-        if ((low.contains("abre") || low.contains("nueva")) && low.contains("incógnito") || low.contains("incognito")) {
+        if ((low.contains("abre") || low.contains("nueva")) && (low.contains("incógnito") || low.contains("incognito"))) {
             bridge.onOpenUrlInBrowser("https://www.google.com", true)
             return BroActionOutcome(directReply = "Listo, abrí una nueva pestaña incógnito aislada.")
         }
@@ -116,10 +116,24 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
         return null
     }
 
-    fun processAiReply(rawReply: String, userPrompt: String, bridge: BroBrowserBridge): Pair<String, PendingBroAction?> {
+    private fun isSafeWebUrl(url: String): Boolean {
+        val u = url.trim().lowercase()
+        if (u.startsWith("http://") || u.startsWith("https://")) return true
+        // Allow bare domain/host without scheme (will be normalized to https://), but reject javascript:, file:, content:, intent:, data:
+        return !u.contains("://") && !u.startsWith("javascript:") && !u.startsWith("file:") &&
+            !u.startsWith("content:") && !u.startsWith("data:") && !u.startsWith("intent:")
+    }
+
+    fun processAiReply(
+        rawReply: String,
+        userPrompt: String,
+        bridge: BroBrowserBridge,
+        allowAutoActions: Boolean = true,
+    ): Pair<String, PendingBroAction?> {
         val matches = ACTION_TAG_REGEX.findAll(rawReply).toList()
         if (matches.isEmpty()) return rawReply to null
         var cleaned = ACTION_TAG_REGEX.replace(rawReply, "").trim()
+        if (!allowAutoActions) return cleaned to null
         val notes = ArrayList<String>()
         var pending: PendingBroAction? = null
 
@@ -131,7 +145,7 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
                     val title = parts.getOrNull(1).orEmpty()
                     val url = parts.getOrNull(2).orEmpty()
                     val cat = parts.getOrNull(3).orEmpty().ifBlank { classifySite(title, url) }
-                    if (url.isNotBlank()) {
+                    if (url.isNotBlank() && isSafeWebUrl(url)) {
                         bridge.bookmarksRepo.add(title.ifBlank { url }, url, cat)
                         notes.add("Marcador \"$title\" creado en $cat.")
                     }
@@ -176,7 +190,7 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
                         val target = parts.getOrNull(1).orEmpty()
                         val bm = bridge.findBookmark(target)
                         val url = bm?.url ?: target
-                        if (url.isNotBlank() && url != BroBookmark.BRO_AI_URL) {
+                        if (url.isNotBlank() && url != BroBookmark.BRO_AI_URL && isSafeWebUrl(url)) {
                             bridge.onOpenUrlInBrowser(url, cmd == "OPEN_INCOGNITO")
                         }
                     }

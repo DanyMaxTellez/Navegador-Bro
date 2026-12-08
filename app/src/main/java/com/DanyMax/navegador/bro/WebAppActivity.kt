@@ -48,8 +48,9 @@ class WebAppActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.BLACK),
         )
         ShieldRepository(this)
-        val rawUrl = intent?.dataString.orEmpty()
-        if (rawUrl.isBlank()) {
+        val rawUrl = intent?.dataString.orEmpty().trim()
+        val scheme = try { android.net.Uri.parse(rawUrl).scheme?.lowercase().orEmpty() } catch (_: Exception) { "" }
+        if (rawUrl.isBlank() || (scheme != "http" && scheme != "https")) {
             finish()
             return
         }
@@ -60,7 +61,7 @@ class WebAppActivity : ComponentActivity() {
             setBackgroundColor(Color.parseColor("#0A0F1C"))
         }
         val wv = WebView(this).apply {
-            layoutParams = ViewGroup.LayoutParams(
+            layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
@@ -84,14 +85,17 @@ class WebAppActivity : ComponentActivity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val u = request?.url?.toString().orEmpty()
-                    val scheme = request?.url?.scheme?.lowercase().orEmpty()
-                    if (scheme != "http" && scheme != "https") return true
-                    val upgraded = HttpsOnlyGuard.upgradeIfNeeded(u)
-                    if (upgraded != u) {
-                        view?.loadUrl(upgraded)
-                        return true
+                    val reqScheme = request?.url?.scheme?.lowercase().orEmpty()
+                    if (reqScheme != "http" && reqScheme != "https") return true
+                    val isMainFrame = request?.isForMainFrame != false
+                    if (isMainFrame) {
+                        val upgraded = HttpsOnlyGuard.upgradeIfNeeded(u)
+                        if (upgraded != u) {
+                            view?.loadUrl(upgraded)
+                            return true
+                        }
                     }
-                    return request?.isForMainFrame != false &&
+                    return isMainFrame &&
                         AdBlocker.shouldBlockNavigation(
                             currentPageUrl,
                             u,
@@ -106,6 +110,10 @@ class WebAppActivity : ComponentActivity() {
                         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                     }
                     return null
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    if (!url.isNullOrBlank()) currentPageUrl = url
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -128,8 +136,9 @@ class WebAppActivity : ComponentActivity() {
                 override fun onHideCustomView() {
                     customView?.let { rootContainer.removeView(it) }
                     customView = null
-                    customCallback?.onCustomViewHidden()
+                    val cb = customCallback
                     customCallback = null
+                    cb?.onCustomViewHidden()
                 }
 
                 override fun onPermissionRequest(request: android.webkit.PermissionRequest?) {
@@ -147,9 +156,11 @@ class WebAppActivity : ComponentActivity() {
         }
         webView = wv
         rootContainer.addView(wv)
-        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { v, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            val lp = wv.layoutParams as FrameLayout.LayoutParams
+            lp.setMargins(bars.left, bars.top, bars.right, bars.bottom)
+            wv.layoutParams = lp
             insets
         }
         setContentView(rootContainer)
@@ -157,7 +168,11 @@ class WebAppActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    customView != null -> customCallback?.onCustomViewHidden()
+                    customView != null -> {
+                        val cb = customCallback
+                        customCallback = null
+                        cb?.onCustomViewHidden()
+                    }
                     webView?.canGoBack() == true -> webView?.goBack()
                     else -> finish()
                 }
@@ -177,7 +192,12 @@ class WebAppActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        webView?.destroy()
+        webView?.let { wv ->
+            wv.stopLoading()
+            wv.loadUrl("about:blank")
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
+        }
         webView = null
         super.onDestroy()
     }

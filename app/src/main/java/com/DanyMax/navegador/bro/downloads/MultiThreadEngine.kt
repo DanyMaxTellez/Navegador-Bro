@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -82,8 +83,9 @@ class MultiThreadEngine(private val context: Context) {
         } else {
             item = downloadSingleStream(item, partFile, onUpdate)
         }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
-        // 3. Publish finished file into public Downloads/Navegador Bro via MediaStore
+        // 3. Publish finished file into Downloads via MediaStore (API 29+) or FileProvider (API 26-28)
         val savedUri = publishToDownloads(partFile, item.fileName, item.mimeType)
         partFile.delete()
         item.copy(
@@ -91,18 +93,26 @@ class MultiThreadEngine(private val context: Context) {
             downloadedBytes = if (item.totalBytes > 0L) item.totalBytes else item.downloadedBytes,
             speedBps = 0L,
             contentUri = savedUri,
+            cookie = "",
             error = "",
         )
     }
 
     private suspend fun downloadMultiSegment(
-        item: DownloadItem,
+        initialItem: DownloadItem,
         partFile: File,
         onUpdate: (DownloadItem) -> Unit,
     ): DownloadItem = coroutineScope {
-        val raf = RandomAccessFile(partFile, "rw")
-        if (raf.length() != item.totalBytes) raf.setLength(item.totalBytes)
-        val channel = raf.channel
+        val partMissingOrMismatched = !partFile.exists() || partFile.length() != initialItem.totalBytes
+        val item = if (partMissingOrMismatched && initialItem.segments.any { it.downloadedBytes > 0L }) {
+            initialItem.copy(
+                downloadedBytes = 0L,
+                segments = initialItem.segments.map { it.copy(downloadedBytes = 0L) },
+            )
+        } else {
+            initialItem
+        }
+
         val progressArr = AtomicLongArray(item.segments.size)
         item.segments.forEachIndexed { idx, s -> progressArr.set(idx, s.downloadedBytes) }
 
@@ -124,33 +134,43 @@ class MultiThreadEngine(private val context: Context) {
             }
         }
 
+        var raf: RandomAccessFile? = null
+        var channel: java.nio.channels.FileChannel? = null
         try {
+            raf = RandomAccessFile(partFile, "rw")
+            if (raf.length() != item.totalBytes) raf.setLength(item.totalBytes)
+            channel = raf.channel
+            val ch = channel
             item.segments.mapIndexed { idx, seg ->
                 async(Dispatchers.IO) {
                     if (seg.isComplete) return@async
                     val startFrom = seg.startByte + seg.downloadedBytes
                     openResp(item, "bytes=$startFrom-${seg.endByte}").use { resp ->
-                        if (resp.code != 206 && resp.code != 200) throw IllegalStateException("HTTP ${resp.code}")
+                        val ok200 = resp.code == 200 && item.segments.size == 1 && startFrom == 0L
+                        if (resp.code != 206 && !ok200) throw IllegalStateException("HTTP ${resp.code}")
                         val buf = ByteArray(32 * 1024)
                         var written = seg.downloadedBytes
                         resp.body?.byteStream()?.use { input ->
-                            while (isActive) {
-                                val n = input.read(buf)
+                            while (isActive && written < seg.length) {
+                                val remaining = (seg.length - written).coerceAtMost(buf.size.toLong()).toInt()
+                                val n = input.read(buf, 0, remaining)
                                 if (n < 0) break
                                 val pos = seg.startByte + written
                                 val bb = ByteBuffer.wrap(buf, 0, n)
                                 var offset = 0
                                 while (bb.hasRemaining()) {
-                                    offset += channel.write(bb, pos + offset)
+                                    offset += ch.write(bb, pos + offset)
                                 }
                                 written += n
                                 progressArr.set(idx, written)
                                 maybeEmit()
                             }
                         }
+                        coroutineContext.ensureActive()
                     }
                 }
             }.awaitAll()
+            coroutineContext.ensureActive()
             maybeEmit(force = true)
             val finalSegs = item.segments.mapIndexed { i, s -> s.copy(downloadedBytes = progressArr.get(i)) }
             item.copy(downloadedBytes = finalSegs.sumOf { it.downloadedBytes }, segments = finalSegs)
@@ -158,8 +178,8 @@ class MultiThreadEngine(private val context: Context) {
             maybeEmit(force = true)
             throw e
         } finally {
-            try { channel.close() } catch (_: Exception) {}
-            try { raf.close() } catch (_: Exception) {}
+            try { channel?.close() } catch (_: Exception) {}
+            try { raf?.close() } catch (_: Exception) {}
         }
     }
 
@@ -190,6 +210,7 @@ class MultiThreadEngine(private val context: Context) {
                     }
                 }
             }
+            coroutineContext.ensureActive()
             item.copy(downloadedBytes = done)
         }
     }
@@ -242,9 +263,10 @@ class MultiThreadEngine(private val context: Context) {
     }
 
     private fun publishToDownloads(partFile: File, fileName: String, mimeType: String): String {
+        val safeName = File(fileName).name.ifBlank { "download_${System.currentTimeMillis()}.bin" }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
                 put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Navegador Bro")
                 put(MediaStore.Downloads.IS_PENDING, 1)
@@ -252,18 +274,27 @@ class MultiThreadEngine(private val context: Context) {
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("MediaStore insert failed")
-            resolver.openOutputStream(uri)?.use { out ->
-                FileInputStream(partFile).use { it.copyTo(out) }
+            try {
+                val out = resolver.openOutputStream(uri) ?: throw java.io.IOException("Unable to open MediaStore output stream")
+                out.use { output -> FileInputStream(partFile).use { it.copyTo(output) } }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                return uri.toString()
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw t
             }
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            return uri.toString()
         } else {
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Navegador Bro").apply { mkdirs() }
-            val dest = File(dir, fileName)
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+            val dir = File(baseDir, "Navegador Bro").apply { mkdirs() }
+            val dest = File(dir, safeName)
             partFile.copyTo(dest, overwrite = true)
-            return Uri.fromFile(dest).toString()
+            return androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                dest,
+            ).toString()
         }
     }
 }

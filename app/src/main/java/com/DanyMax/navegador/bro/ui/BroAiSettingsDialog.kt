@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
@@ -41,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -77,6 +81,7 @@ fun BroAiSettingsDialog(
                 .clip(shape)
                 .background(Color(0xFF141E30))
                 .border(1.dp, BroColors.DockBorder, shape)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -124,8 +129,16 @@ fun BroAiSettingsDialog(
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextButton(onClick = { onDismiss(); onOpenApiKeyPage() }) {
-                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Obtener API Key gratis en Google AI Studio", "Get a free API Key on Google AI Studio", "Obtenir une clé API gratuite sur Google AI Studio"), color = Color(0xFF38BDF8), fontSize = 12.sp)
+                TextButton(
+                    onClick = { onDismiss(); onOpenApiKeyPage() },
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(
+                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("Obtener API Key gratis en Google AI Studio", "Get a free API Key on Google AI Studio", "Obtenir une clé API gratuite sur Google AI Studio"),
+                        color = Color(0xFF38BDF8),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
                 }
             } else {
                 val statusLabel = when (nanoStatus) {
@@ -139,7 +152,7 @@ fun BroAiSettingsDialog(
                         else com.DanyMax.navegador.bro.i18n.BroI18n.tr("Gemini Nano no disponible ($err)", "Gemini Nano unavailable ($err)", "Gemini Nano indisponible ($err)")
                     }
                 }
-                Text(statusLabel, color = Color(0xFFCBD5E1), fontSize = 12.5.sp)
+                Text(statusLabel, color = Color(0xFFCBD5E1), fontSize = 12.5.sp, lineHeight = 18.sp)
                 if (nanoStatus == NanoStatus.DOWNLOADABLE) {
                     Button(
                         onClick = {
@@ -158,8 +171,9 @@ fun BroAiSettingsDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Búsqueda en internet", "Web search", "Recherche web"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Permite a Bro AI buscar noticias y datos actuales", "Allows Bro AI to search live news and facts", "Permet à Bro AI de rechercher des actualités"), color = BroColors.TextMuted, fontSize = 11.5.sp)
+                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Permite a Bro AI buscar noticias y datos actuales", "Allows Bro AI to search live news and facts", "Permet à Bro AI de rechercher des actualités"), color = BroColors.TextMuted, fontSize = 11.5.sp, lineHeight = 16.sp)
                 }
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = webSearch,
                     onCheckedChange = { webSearch = it },
@@ -205,6 +219,6 @@ private fun EngineChip(
     ) {
         Icon(icon, null, tint = if (selected) Color(0xFFC084FC) else BroColors.TextMuted, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

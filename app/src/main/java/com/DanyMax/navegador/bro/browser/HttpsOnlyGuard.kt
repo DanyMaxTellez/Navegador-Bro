@@ -21,11 +21,12 @@ object HttpsOnlyGuard {
             return url
         }
         val upgraded = "https://" + url.substring(7)
-        upgradedUrls.add(upgraded)
+        if (upgradedUrls.size > 200) upgradedUrls.clear()
+        upgradedUrls.add(normalize(upgraded))
         return upgraded
     }
 
-    fun wasUpgraded(url: String): Boolean = url in upgradedUrls
+    fun wasUpgraded(url: String): Boolean = normalize(url) in upgradedUrls
 
     fun toHttpFallback(httpsUrl: String): String =
         if (httpsUrl.startsWith("https://", ignoreCase = true)) "http://" + httpsUrl.substring(8) else httpsUrl
@@ -39,6 +40,8 @@ object HttpsOnlyGuard {
         allowedHttpHosts.clear()
         upgradedUrls.clear()
     }
+
+    private fun normalize(url: String): String = url.trim().trimEnd('/')
 
     private fun extractHost(url: String): String = try {
         Uri.parse(url).host.orEmpty().lowercase().removePrefix("www.")

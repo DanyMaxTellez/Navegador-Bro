@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.DanyMax.navegador.bro.data.HistoryEntry
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,7 +75,8 @@ fun HistoryScreen(
             .background(BroColors.BgDark)
             .consumeClicks()
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -82,7 +85,7 @@ fun HistoryScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Historial", "History", "Historique"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text(BroI18n.tr("Historial", "History", "Historique"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.weight(1f))
             if (entries.isNotEmpty()) {
                 IconButton(onClick = onClearAll) {
@@ -104,7 +107,7 @@ fun HistoryScreen(
             Icon(Icons.Rounded.Search, contentDescription = null, tint = BroColors.TextMuted, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar en el historial...", "Search history...", "Rechercher dans l'historique..."), color = BroColors.TextMuted, fontSize = 14.sp)
+                if (query.isEmpty()) Text(BroI18n.tr("Buscar en el historial...", "Search history...", "Rechercher dans l'historique..."), color = BroColors.TextMuted, fontSize = 14.sp)
                 BasicTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -123,7 +126,11 @@ fun HistoryScreen(
         if (filtered.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    if (entries.isEmpty()) "Aún no hay páginas en el historial" else "Sin resultados",
+                    if (entries.isEmpty()) {
+                        BroI18n.tr("Aún no hay páginas en el historial", "No browsing history yet", "Aucun historique pour le moment")
+                    } else {
+                        BroI18n.tr("Sin resultados", "No results", "Aucun résultat")
+                    },
                     color = BroColors.TextMuted,
                     fontSize = 14.sp,
                 )

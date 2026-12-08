@@ -100,6 +100,11 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
     }
 
+    override fun onDestroy() {
+        controller.closeAllTabs()
+        super.onDestroy()
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) {
             val url = intent.dataString
@@ -110,12 +115,27 @@ class MainActivity : ComponentActivity() {
     private fun launchVoiceSearch() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Habla para buscar en Google")
+            putExtra(
+                RecognizerIntent.EXTRA_PROMPT,
+                com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    "Habla para buscar en Google",
+                    "Speak to search Google",
+                    "Parlez pour rechercher sur Google",
+                ),
+            )
         }
         try {
             voiceLauncher.launch(intent)
         } catch (_: Exception) {
-            Toast.makeText(this, "Búsqueda por voz no disponible", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    "Búsqueda por voz no disponible",
+                    "Voice search unavailable",
+                    "Recherche vocale indisponible",
+                ),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 

@@ -32,6 +32,7 @@ import com.DanyMax.navegador.bro.theme.BroColors
 
 @Composable
 fun WebToolbar(
+    canGoForward: Boolean = true,
     onOpenMenu: () -> Unit,
     onBack: () -> Unit,
     onHome: () -> Unit,
@@ -77,8 +78,13 @@ fun WebToolbar(
             IconButton(onClick = onHome) {
                 Icon(Icons.Rounded.Home, contentDescription = "Inicio", tint = Color.White, modifier = Modifier.size(24.dp))
             }
-            IconButton(onClick = onForward) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowForwardIos, contentDescription = "Adelante", tint = Color.White, modifier = Modifier.size(19.dp))
+            IconButton(onClick = onForward, enabled = canGoForward) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = "Adelante",
+                    tint = if (canGoForward) Color.White else Color(0xFF475569),
+                    modifier = Modifier.size(19.dp),
+                )
             }
             IconButton(onClick = onOpenPageMenu) {
                 Icon(Icons.Rounded.MoreVert, contentDescription = "Opciones de página", tint = Color.White, modifier = Modifier.size(23.dp))

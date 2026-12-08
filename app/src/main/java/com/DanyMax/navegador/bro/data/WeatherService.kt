@@ -78,8 +78,11 @@ class WeatherService(context: Context) {
         val j = getJson("https://geocoding-api.open-meteo.com/v1/search?name=$enc&count=1&language=es") ?: return null
         val arr = j.optJSONArray("results") ?: return null
         if (arr.length() == 0) return null
-        val r = arr.getJSONObject(0)
-        return Triple(r.getDouble("latitude"), r.getDouble("longitude"), r.optString("name", query))
+        val r = arr.optJSONObject(0) ?: return null
+        val lat = r.optDouble("latitude", Double.NaN)
+        val lon = r.optDouble("longitude", Double.NaN)
+        if (lat.isNaN() || lon.isNaN()) return null
+        return Triple(lat, lon, r.optString("name", query))
     }
 
     private fun detectByIp(): Triple<Double, Double, String>? {
@@ -91,7 +94,12 @@ class WeatherService(context: Context) {
     }
 
     private fun fetchOpenMeteo(lat: Double, lon: Double, city: String): WeatherData? {
-        val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,weather_code,is_day"
+        val url = String.format(
+            java.util.Locale.US,
+            "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code,is_day",
+            lat,
+            lon,
+        )
         val cur = getJson(url)?.optJSONObject("current") ?: return null
         val code = cur.optInt("weather_code", 0)
         return WeatherData(
@@ -104,10 +112,15 @@ class WeatherService(context: Context) {
     }
 
     private fun fetchMetNorway(lat: Double, lon: Double, city: String): WeatherData? {
-        val url = "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f".format(lat, lon)
+        val url = String.format(
+            java.util.Locale.US,
+            "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f",
+            lat,
+            lon,
+        )
         val ts = getJson(url)?.optJSONObject("properties")?.optJSONArray("timeseries") ?: return null
         if (ts.length() == 0) return null
-        val details = ts.getJSONObject(0).optJSONObject("data")?.optJSONObject("instant")?.optJSONObject("details") ?: return null
+        val details = ts.optJSONObject(0)?.optJSONObject("data")?.optJSONObject("instant")?.optJSONObject("details") ?: return null
         val temp = details.optDouble("air_temperature", Double.NaN)
         if (temp.isNaN()) return null
         val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -120,7 +133,7 @@ class WeatherService(context: Context) {
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 7000
                 readTimeout = 7000
-                setRequestProperty("User-Agent", "NavegadorBro/2.0 (Android)")
+                setRequestProperty("User-Agent", "NavegadorBro/2.1 (Android)")
             }
             if (conn.responseCode != 200) return null
             JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
@@ -131,15 +144,17 @@ class WeatherService(context: Context) {
         }
     }
 
-    private fun conditionFromWmo(code: Int): String = when (code) {
-        0 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("DESPEJADO", "CLEAR", "DÉGAGÉ")
-        1, 2 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("PARCIALMENTE NUBLADO", "PARTLY CLOUDY", "PARTIELLEMENT NUAGEUX")
-        3 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NUBLADO", "CLOUDY", "NUAGEUX")
-        45, 48 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NIEBLA", "FOG", "BROUILLARD")
-        in 51..57 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("LLOVIZNA", "DRIZZLE", "BRUINE")
-        in 61..67, in 80..82 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("LLUVIA", "RAIN", "PLUIE")
-        in 71..77, in 85..86 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NIEVE", "SNOW", "NEIGE")
-        in 95..99 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("TORMENTA", "STORM", "ORAGE")
-        else -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NUBLADO", "CLOUDY", "NUAGEUX")
+    companion object {
+        fun conditionFromWmo(code: Int): String = when (code) {
+            0 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("DESPEJADO", "CLEAR", "DÉGAGÉ")
+            1, 2 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("PARCIALMENTE NUBLADO", "PARTLY CLOUDY", "PARTIELLEMENT NUAGEUX")
+            3 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NUBLADO", "CLOUDY", "NUAGEUX")
+            45, 48 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NIEBLA", "FOG", "BROUILLARD")
+            in 51..57 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("LLOVIZNA", "DRIZZLE", "BRUINE")
+            in 61..67, in 80..82 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("LLUVIA", "RAIN", "PLUIE")
+            in 71..77, in 85..86 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NIEVE", "SNOW", "NEIGE")
+            in 95..99 -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("TORMENTA", "STORM", "ORAGE")
+            else -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("NUBLADO", "CLOUDY", "NUAGEUX")
+        }
     }
 }

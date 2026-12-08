@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.sp
 import com.DanyMax.navegador.bro.browser.BrowserTab
 import com.DanyMax.navegador.bro.theme.BroColors
 import com.DanyMax.navegador.bro.theme.BroDimens
-import kotlin.math.abs
 
 private val CARD_TINTS = listOf(
     Color(0xFF2563EB), Color(0xFF7C3AED), Color(0xFF0D9488),
@@ -99,8 +98,10 @@ fun TabsSwitcherScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { onCloseAll(); onBack() }) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Close all", tint = Color(0xCCFFFFFF))
+                if (tabs.isNotEmpty()) {
+                    IconButton(onClick = { onCloseAll(); onBack() }) {
+                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Close all", tint = Color(0xCCFFFFFF))
+                    }
                 }
             }
             if (tabs.isEmpty()) {
@@ -150,7 +151,7 @@ fun TabsSwitcherScreen(
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().height(totalHeight)) {
                         tabs.forEachIndexed { i, tab ->
-                            val tint = CARD_TINTS[abs(tab.host.hashCode()) % CARD_TINTS.size]
+                            val tint = CARD_TINTS[(tab.host.hashCode() and 0x7fffffff) % CARD_TINTS.size]
                             StackedTabCard(
                                 tab = tab,
                                 active = i == activeIndex,

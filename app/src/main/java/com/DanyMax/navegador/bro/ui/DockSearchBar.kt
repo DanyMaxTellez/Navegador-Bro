@@ -15,6 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -37,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.DanyMax.navegador.bro.R
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import com.DanyMax.navegador.bro.theme.BroDimens
 
@@ -52,11 +57,13 @@ fun DockSearchBar(
     modifier: Modifier = Modifier,
 ) {
     var query by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val shape = RoundedCornerShape(BroDimens.SearchRadius)
-    val suggestions = remember(query, bookmarks, history) {
-        buildSearchSuggestions(query, bookmarks, history, limit = 3)
+    val suggestions = remember(focused, query, bookmarks, history) {
+        if (focused && query.isNotBlank()) buildSearchSuggestions(query, bookmarks, history, limit = 3)
+        else emptyList()
     }
     androidx.compose.runtime.LaunchedEffect(suggestions.isNotEmpty()) {
         onSuggestionsVisibleChange(suggestions.isNotEmpty())
@@ -96,7 +103,7 @@ fun DockSearchBar(
             ) {
                 if (query.isEmpty()) {
                     Text(
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar en Google o URL", "Search Google or URL", "Rechercher ou URL"),
+                        BroI18n.tr("Buscar en Google o URL", "Search Google or URL", "Rechercher ou URL"),
                         color = Color(0xCCFFFFFF),
                         fontSize = 14.sp,
                     )
@@ -111,8 +118,25 @@ fun DockSearchBar(
                     keyboardActions = KeyboardActions(onSearch = { submit() }),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(focusRequester),
+                        .focusRequester(focusRequester)
+                        .onFocusChanged { focused = it.isFocused },
                 )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable { query = "" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = BroI18n.tr("Limpiar", "Clear", "Effacer"),
+                        tint = Color(0xE6FFFFFF),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             IconBtn(R.drawable.ic_dock_mic, "Voz", 22.dp, onVoiceSearch)
             IconBtn(R.drawable.ic_google_gemini, "Gemini", 21.dp, onGemini)

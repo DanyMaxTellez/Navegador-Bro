@@ -102,24 +102,26 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 WeatherCard(service = weatherService, modifier = Modifier.weight(1f))
                 ClockCard(modifier = Modifier.weight(1f))
             }
-            Spacer(Modifier.weight(1f))
             Column(
                 modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .imePadding()
                     .fillMaxWidth()
                     .shadow(16.dp, dockShape)
                     .clip(dockShape)
@@ -143,13 +145,13 @@ fun HomeScreen(
                             },
                         )
                     }
-                    .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
                         .clickable(onClick = onOpenTabs)
-                        .padding(bottom = 8.dp, start = 20.dp, end = 20.dp),
+                        .padding(vertical = 8.dp, horizontal = 24.dp),
                 ) {
                     Box(
                         modifier = Modifier
@@ -168,7 +170,7 @@ fun HomeScreen(
                     onGemini = { onSearchOrUrl(BroUrls.GEMINI) },
                     onLens = onLens,
                 )
-                if (!dockSuggestionsVisible) {
+                if (!dockSuggestionsVisible && pinnedBookmarks.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     DockShortcuts(
                         shortcuts = pinnedBookmarks,

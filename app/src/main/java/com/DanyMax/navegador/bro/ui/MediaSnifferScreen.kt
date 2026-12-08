@@ -56,6 +56,7 @@ import com.DanyMax.navegador.bro.theme.BroColors
 fun MediaSnifferScreen(
     items: List<DetectedMedia>,
     userAgent: String,
+    isIncognito: Boolean = false,
     onBack: () -> Unit,
     onRescan: () -> Unit,
     onDownload: (DetectedMedia) -> Unit,
@@ -98,7 +99,7 @@ fun MediaSnifferScreen(
                 val chips = listOf(
                     null to "${com.DanyMax.navegador.bro.i18n.BroI18n.tr("Todos", "All", "Tous")} (${items.size})",
                     MediaKind.VIDEO to "${com.DanyMax.navegador.bro.i18n.BroI18n.tr("Videos", "Videos", "Vidéos")} ($videos)",
-                    MediaKind.IMAGE to "Fotos ($images)",
+                    MediaKind.IMAGE to "${com.DanyMax.navegador.bro.i18n.BroI18n.tr("Fotos", "Photos", "Photos")} ($images)",
                     MediaKind.AUDIO to "Audio ($audios)",
                 )
                 items(chips) { (kind, label) ->
@@ -117,7 +118,11 @@ fun MediaSnifferScreen(
             }
             if (filtered.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("No hay archivos en esta categoría", color = BroColors.TextMuted, fontSize = 14.sp)
+                    Text(
+                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("No hay archivos en esta categoría", "No files in this category", "Aucun fichier dans cette catégorie"),
+                        color = BroColors.TextMuted,
+                        fontSize = 14.sp,
+                    )
                 }
             } else {
                 LazyColumn(
@@ -140,6 +145,7 @@ fun MediaSnifferScreen(
             MediaPreviewOverlay(
                 media = selected,
                 userAgent = userAgent,
+                isIncognito = isIncognito,
                 onDismiss = { previewMedia = null },
                 onDownload = { onDownload(selected) },
             )

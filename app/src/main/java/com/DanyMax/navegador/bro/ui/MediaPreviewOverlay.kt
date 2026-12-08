@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Audiotrack
@@ -58,12 +59,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import coil.compose.SubcomposeAsyncImage
 import com.DanyMax.navegador.bro.browser.DetectedMedia
 import com.DanyMax.navegador.bro.browser.MediaKind
 import com.DanyMax.navegador.bro.browser.createPreviewPlayer
 import com.DanyMax.navegador.bro.browser.formatMediaTime
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 import kotlinx.coroutines.delay
 
@@ -71,19 +77,22 @@ import kotlinx.coroutines.delay
 fun MediaPreviewOverlay(
     media: DetectedMedia,
     userAgent: String,
+    isIncognito: Boolean = false,
     onDismiss: () -> Unit,
     onDownload: () -> Unit,
 ) {
     val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isPlayable = media.kind == MediaKind.VIDEO || media.kind == MediaKind.AUDIO
     var fullscreen by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
 
-    val player = remember(media.url) {
-        if (isPlayable) createPreviewPlayer(ctx, media, userAgent) else null
+    val player = remember(media.url, isIncognito) {
+        if (isPlayable) createPreviewPlayer(ctx, media, userAgent, isIncognito) else null
     }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(isPlayable) }
+    var videoAspect by remember(media.url) { mutableFloatStateOf(16f / 9f) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var dragging by remember { mutableStateOf(false) }
@@ -93,12 +102,28 @@ fun MediaPreviewOverlay(
         if (fullscreen) fullscreen = false else onDismiss()
     }
 
+    DisposableEffect(lifecycleOwner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                player?.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (player != null && player.duration > 0L) durationMs = player.duration
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoAspect = (videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio / videoSize.height)
+                        .coerceIn(0.4f, 3f)
+                }
             }
         }
         player?.addListener(listener)
@@ -132,7 +157,7 @@ fun MediaPreviewOverlay(
                 MediaKind.VIDEO -> {
                     player?.let { exo ->
                         AndroidView(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.aspectRatio(videoAspect),
                             factory = { c ->
                                 TextureView(c).apply {
                                     layoutParams = ViewGroup.LayoutParams(
@@ -142,7 +167,6 @@ fun MediaPreviewOverlay(
                                     exo.setVideoTextureView(this)
                                 }
                             },
-                            update = { tv -> exo.setVideoTextureView(tv) },
                         )
                     }
                     if (isBuffering) CircularProgressIndicator(color = Color(0xFF22D3EE), strokeWidth = 3.dp)
@@ -151,7 +175,13 @@ fun MediaPreviewOverlay(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
                         Icon(Icons.Rounded.Audiotrack, null, tint = Color(0xFFF472B6), modifier = Modifier.size(56.dp))
                         Spacer(Modifier.height(8.dp))
-                        Text(if (isBuffering) "Cargando audio..." else media.name, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (isBuffering) BroI18n.tr("Cargando audio...", "Loading audio...", "Chargement audio...") else media.name,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 MediaKind.IMAGE -> {
@@ -169,7 +199,7 @@ fun MediaPreviewOverlay(
 
     val topHeader: @Composable (Modifier) -> Unit = { mod ->
         Row(
-            modifier = mod.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = mod.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(media.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -232,20 +262,27 @@ fun MediaPreviewOverlay(
                 .fillMaxSize()
                 .background(Color(0xB8000000))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
-                .padding(horizontal = 16.dp),
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
             val shape = RoundedCornerShape(22.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .widthIn(max = 520.dp)
                     .clip(shape)
                     .background(BroColors.SurfaceDark)
                     .border(1.dp, BroColors.DockBorder, shape)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {
                 topHeader(Modifier)
-                val bodyMod = if (media.kind == MediaKind.AUDIO) Modifier.fillMaxWidth().height(150.dp) else Modifier.fillMaxWidth().aspectRatio(16f / 10f)
+                val bodyMod = if (media.kind == MediaKind.AUDIO) {
+                    Modifier.fillMaxWidth().height(150.dp)
+                } else {
+                    Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(16f / 10f)
+                }
                 mediaBody(bodyMod)
                 playbackBar(Modifier)
             }

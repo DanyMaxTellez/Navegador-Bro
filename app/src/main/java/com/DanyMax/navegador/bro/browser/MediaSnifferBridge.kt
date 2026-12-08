@@ -5,9 +5,9 @@ import com.DanyMax.navegador.bro.downloads.HttpHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /** Caches already-fetched #EXTM3U playlists captured directly from WebView XHR/fetch. */
@@ -28,34 +28,40 @@ object HlsManifestCache {
 class MediaSnifferBridge(private val tab: BrowserTab) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    fun close() {
+        scope.cancel()
+    }
+
     @JavascriptInterface
     fun onNetworkResponse(jsonPayload: String) {
         if (jsonPayload.isBlank() || jsonPayload.length > 700_000) return
+        val gen = tab.navigationGen
         scope.launch {
             try {
-                handlePayload(JSONObject(jsonPayload))
+                handlePayload(JSONObject(jsonPayload), gen)
             } catch (_: Exception) {}
         }
     }
 
-    private fun handlePayload(obj: JSONObject) {
+    private fun handlePayload(obj: JSONObject, gen: Long) {
+        if (gen != tab.navigationGen) return
         val url = obj.optString("url").trim()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return
         val frameUrl = obj.optString("frameUrl").trim()
         val ct = obj.optString("contentType").lowercase()
         val body = obj.optString("body")
         val customHdrs = parseHeaders(obj.optJSONObject("headers"))
-        val ref = frameUrl.ifBlank { tab.url }
+        val ref = frameUrl.ifBlank { tab.currentUrl }
         val orig = HttpHelper.originOf(ref)
 
         // 1. HLS manifest (#EXTM3U) captured directly from player's own 200 OK response!
         val trimmedBody = body.trimStart()
         if (trimmedBody.startsWith("#EXTM3U") || url.substringBefore('?').endsWith(".m3u8", true)) {
             if (trimmedBody.startsWith("#EXTM3U")) {
-                HlsManifestCache.put(url, trimmedBody)
-                processHlsManifest(url, trimmedBody, ref, orig, customHdrs)
+                if (!tab.isIncognito) HlsManifestCache.put(url, trimmedBody)
+                processHlsManifest(url, trimmedBody, ref, orig, customHdrs, gen)
             } else {
-                registerSingleMedia(url, "m3u8", MediaKind.VIDEO, "", ref, orig, customHdrs)
+                registerSingleMedia(url, "m3u8", MediaKind.VIDEO, "", ref, orig, customHdrs, gen)
             }
             return
         }
@@ -68,7 +74,7 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
             val isAudio = ct.startsWith("audio/")
             val ext = cleanPath.substringAfterLast('.', "").takeIf { it.length in 2..4 }
                 ?: if (isAudio) "mp3" else "mp4"
-            registerSingleMedia(url, ext, if (isAudio) MediaKind.AUDIO else MediaKind.VIDEO, "", ref, orig, customHdrs)
+            registerSingleMedia(url, ext, if (isAudio) MediaKind.AUDIO else MediaKind.VIDEO, "", ref, orig, customHdrs, gen)
             return
         }
 
@@ -79,7 +85,7 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
             regex.findAll(unescaped).take(6).forEach { m ->
                 val found = m.value
                 val ext = if (found.substringBefore('?').endsWith(".m3u8", true)) "m3u8" else "mp4"
-                registerSingleMedia(found, ext, MediaKind.VIDEO, "", ref, orig, customHdrs)
+                registerSingleMedia(found, ext, MediaKind.VIDEO, "", ref, orig, customHdrs, gen)
             }
         }
     }
@@ -90,8 +96,10 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
         referer: String,
         origin: String,
         extraHeaders: Map<String, String>,
+        gen: Long,
     ) {
-        val baseTitle = tab.title.ifBlank { tab.host }
+        val hostFallback = try { android.net.Uri.parse(tab.currentUrl).host.orEmpty() } catch (_: Exception) { "" }
+        val baseTitle = tab.currentTitle.ifBlank { hostFallback }
         if (m3u8.contains("#EXT-X-STREAM-INF")) {
             val variants = HlsProber.parseMasterVariants(url, m3u8)
             val maxLabel = variants.maxByOrNull { it.height * 10_000_000L + it.bandwidth }?.label.orEmpty()
@@ -103,6 +111,7 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
                 referer = referer,
                 origin = origin,
                 extraHeaders = extraHeaders,
+                gen = gen,
             )
             variants.forEach { v ->
                 val segName = v.url.substringBefore('?').substringAfterLast('/').ifBlank { "stream.m3u8" }
@@ -119,7 +128,8 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
                         origin = origin,
                         subtitle = segName,
                         extraHeaders = extraHeaders,
-                    )
+                    ),
+                    gen,
                 )
             }
         } else {
@@ -134,6 +144,7 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
                 referer = referer,
                 origin = origin,
                 extraHeaders = extraHeaders,
+                gen = gen,
             )
         }
     }
@@ -146,9 +157,10 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
         referer: String,
         origin: String,
         extraHeaders: Map<String, String>,
+        gen: Long,
     ) {
         val rawName = url.substringBefore('?').substringAfterLast('/').ifBlank { "video.$ext" }
-        val nice = MediaDetector.friendlyNamePublic(rawName, ext, kind, tab.title)
+        val nice = MediaDetector.friendlyNamePublic(rawName, ext, kind, tab.currentTitle)
         tab.addOrUpdateMedia(
             DetectedMedia(
                 url = url,
@@ -156,13 +168,28 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
                 extension = ext.uppercase(),
                 kind = kind,
                 quality = quality,
-                mimeType = if (ext == "m3u8") "application/vnd.apple.mpegurl" else "video/mp4",
+                mimeType = mimeForExt(ext, kind),
                 referer = referer,
                 origin = origin,
                 subtitle = if (nice != rawName) rawName else "",
                 extraHeaders = extraHeaders,
-            )
+            ),
+            gen,
         )
+    }
+
+    private fun mimeForExt(ext: String, kind: MediaKind): String = when (ext.lowercase()) {
+        "m3u8" -> "application/vnd.apple.mpegurl"
+        "mp4", "m4v" -> "video/mp4"
+        "webm" -> if (kind == MediaKind.AUDIO) "audio/webm" else "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mov" -> "video/quicktime"
+        "mp3" -> "audio/mpeg"
+        "m4a", "aac" -> "audio/mp4"
+        "ogg", "opus" -> "audio/ogg"
+        "wav" -> "audio/wav"
+        "flac" -> "audio/flac"
+        else -> if (kind == MediaKind.AUDIO) "audio/*" else "video/mp4"
     }
 
     private fun parseHeaders(obj: JSONObject?): Map<String, String> {

@@ -102,21 +102,23 @@ private fun createConfiguredWebView(
         val cm = IncognitoProfileManager.cookieManagerFor(this, tab.isIncognito)
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(this, false)
-        addJavascriptInterface(MediaSnifferBridge(tab), SnifferJsHook.BRIDGE_NAME)
+        val bridge = MediaSnifferBridge(tab)
+        tab.snifferBridge = bridge
+        addJavascriptInterface(bridge, SnifferJsHook.BRIDGE_NAME)
         val hasDocStart = androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)
         if (hasDocStart) {
             androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, SnifferJsHook.SCRIPT, setOf("*"))
         }
 
-        val ua = settings.userAgentString.orEmpty()
         webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUrl = request?.url?.toString().orEmpty()
                 val scheme = request?.url?.scheme?.lowercase().orEmpty()
                 if (scheme != "http" && scheme != "https") return true
-                if (request?.isForMainFrame != false &&
+                val isMainFrame = request?.isForMainFrame != false
+                if (isMainFrame &&
                     AdBlocker.shouldBlockNavigation(
-                        tab.url,
+                        tab.currentUrl,
                         targetUrl,
                         request?.hasGesture() == true,
                         isInitialLoad = tab.awaitingInitialLoad,
@@ -126,10 +128,12 @@ private fun createConfiguredWebView(
                     post { onRedirectBlocked(targetUrl) }
                     return true
                 }
-                val upgraded = HttpsOnlyGuard.upgradeIfNeeded(targetUrl)
-                if (upgraded != targetUrl) {
-                    view?.loadUrl(upgraded)
-                    return true
+                if (isMainFrame) {
+                    val upgraded = HttpsOnlyGuard.upgradeIfNeeded(targetUrl)
+                    if (upgraded != targetUrl) {
+                        view?.loadUrl(upgraded)
+                        return true
+                    }
                 }
                 return false
             }
@@ -137,7 +141,8 @@ private fun createConfiguredWebView(
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
                 val reqUrl = request?.url?.toString()
                 if (!reqUrl.isNullOrBlank()) {
-                    if (!request.isForMainFrame && AdBlocker.isBlocked(reqUrl, tab.url)) {
+                    val pageUrl = tab.currentUrl
+                    if (!request.isForMainFrame && AdBlocker.isBlocked(reqUrl, pageUrl)) {
                         return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                     }
                     val hdrs = request.requestHeaders ?: emptyMap()
@@ -145,10 +150,11 @@ private fun createConfiguredWebView(
                     if (!request.isForMainFrame && accept.contains("text/html", ignoreCase = true)) {
                         tab.lastIframeUrl = reqUrl
                     }
-                    val fallbackRef = tab.lastIframeUrl.ifBlank { tab.url }
-                    MediaDetector.inspectNetworkUrl(reqUrl, hdrs, fallbackRef, tab.title)?.let { detected ->
-                        tab.addOrUpdateMedia(detected)
-                        HlsProber.probeAsync(detected, ua, tab)
+                    val fallbackRef = tab.lastIframeUrl.ifBlank { pageUrl }
+                    val gen = tab.navigationGen
+                    MediaDetector.inspectNetworkUrl(reqUrl, hdrs, fallbackRef, tab.currentTitle)?.let { detected ->
+                        tab.addOrUpdateMedia(detected, gen)
+                        HlsProber.probeAsync(detected, tab.currentUa, tab)
                     }
                 }
                 return null
@@ -174,6 +180,7 @@ private fun createConfiguredWebView(
                     tab.clearMedia()
                     tab.url = url
                 }
+                if (!url.isNullOrBlank()) tab.currentUrl = url
                 tab.progress = 15
                 tab.canGoBack = view?.canGoBack() == true
                 tab.canGoForward = view?.canGoForward() == true
@@ -182,15 +189,18 @@ private fun createConfiguredWebView(
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (!url.isNullOrBlank()) {
                     tab.url = url
+                    tab.currentUrl = url
                     if (url != "about:blank") tab.awaitingInitialLoad = false
                 }
-                tab.title = view?.title.orEmpty()
+                val pageTitle = view?.title.orEmpty()
+                tab.title = pageTitle
+                tab.currentTitle = pageTitle
                 tab.progress = 100
                 tab.canGoBack = view?.canGoBack() == true
                 tab.canGoForward = view?.canGoForward() == true
-                if (!url.isNullOrBlank() && !tab.isIncognito) onPageVisited(url, tab.title)
+                if (!url.isNullOrBlank() && !tab.isIncognito) onPageVisited(url, pageTitle)
                 tab.applyPageModes(view)
-                CosmeticAndScriptlets.applyIfAllowed(view, tab.url)
+                CosmeticAndScriptlets.applyIfAllowed(view, tab.currentUrl)
                 tab.scanDomMedia()
             }
         }

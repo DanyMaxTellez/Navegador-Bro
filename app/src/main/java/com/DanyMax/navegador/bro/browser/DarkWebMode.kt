@@ -28,10 +28,11 @@ object DarkWebMode {
     private const val SMART_DARK_JS = """(function(){
       if(document.getElementById('__bro_dark_v2')) return;
       function lum(rgb){
-        if(!rgb||rgb==='transparent'||rgb==='rgba(0, 0, 0, 0)') return null;
-        var m=rgb.match(/\d+/g);
+        if(!rgb||rgb==='transparent') return null;
+        var m=rgb.match(/[\d.]+/g);
         if(!m||m.length<3) return null;
-        return (0.299*m[0]+0.587*m[1]+0.114*m[2])/255;
+        if(m.length>=4 && parseFloat(m[3])===0) return null;
+        return (0.299*parseFloat(m[0])+0.587*parseFloat(m[1])+0.114*parseFloat(m[2]))/255;
       }
       var bBg=lum(getComputedStyle(document.body||document.documentElement).backgroundColor);
       var hBg=lum(getComputedStyle(document.documentElement).backgroundColor);

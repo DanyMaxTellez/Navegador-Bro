@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -31,8 +33,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 
 @Composable
@@ -67,7 +71,13 @@ fun FindInPageBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (query.isEmpty()) Text("Buscar en la página...", color = BroColors.TextMuted, fontSize = 14.sp)
+            if (query.isEmpty()) {
+                Text(
+                    BroI18n.tr("Buscar en la página...", "Find in page...", "Rechercher dans la page..."),
+                    color = BroColors.TextMuted,
+                    fontSize = 14.sp,
+                )
+            }
             BasicTextField(
                 value = query,
                 onValueChange = {
@@ -82,6 +92,8 @@ fun FindInPageBar(
                 singleLine = true,
                 cursorBrush = SolidColor(Color.White),
                 textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { webView?.findNext(true) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )
         }
@@ -89,13 +101,13 @@ fun FindInPageBar(
             Text("$activeMatch/$totalMatches", color = BroColors.TextMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
         }
         IconButton(onClick = { webView?.findNext(false) }, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Anterior", tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = BroI18n.tr("Anterior", "Previous", "Précédent"), tint = Color.White, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = { webView?.findNext(true) }, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Siguiente", tint = Color.White, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = BroI18n.tr("Siguiente", "Next", "Suivant"), tint = Color.White, modifier = Modifier.size(20.dp))
         }
         IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color.White, modifier = Modifier.size(19.dp))
+            Icon(Icons.Rounded.Close, contentDescription = BroI18n.tr("Cerrar", "Close", "Fermer"), tint = Color.White, modifier = Modifier.size(19.dp))
         }
     }
 }

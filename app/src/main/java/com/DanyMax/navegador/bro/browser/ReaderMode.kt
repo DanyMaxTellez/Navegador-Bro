@@ -43,15 +43,38 @@ object ReaderMode {
                 '<div id="__br_body"></div>' +
               '</div>';
             var body = overlay.querySelector('#__br_body');
+            var normTitle = title.trim().toLowerCase();
             clone.querySelectorAll('h1,h2,h3,h4,p,blockquote,ul,ol,img,pre').forEach(function(el){
               if (el.tagName === 'IMG') {
-                if ((el.naturalWidth || 0) < 120 && !el.getAttribute('src')) return;
-                el.style.cssText = 'max-width:100%;height:auto;border-radius:12px;margin:14px 0;display:block;';
-                body.appendChild(el.cloneNode(true));
+                var src = el.getAttribute('src') || el.getAttribute('data-src') || '';
+                if (!src || src.indexOf('data:image/svg') === 0) return;
+                if ((el.naturalWidth > 0 && el.naturalWidth < 120) || (el.naturalHeight > 0 && el.naturalHeight < 80)) return;
+                var img = document.createElement('img');
+                img.src = src;
+                img.alt = el.getAttribute('alt') || '';
+                img.style.cssText = 'max-width:100%;height:auto;border-radius:12px;margin:14px 0;display:block;';
+                body.appendChild(img);
+              } else if (el.tagName === 'UL' || el.tagName === 'OL') {
+                var items = el.querySelectorAll(':scope > li');
+                if (!items.length) return;
+                var list = document.createElement(el.tagName.toLowerCase());
+                list.style.cssText = 'margin:0 0 14px 0;padding-left:22px;';
+                items.forEach(function(li){
+                  var liTxt = (li.innerText || '').trim();
+                  if (!liTxt) return;
+                  var liNode = document.createElement('li');
+                  liNode.style.cssText = 'margin-bottom:6px;';
+                  liNode.innerText = liTxt;
+                  list.appendChild(liNode);
+                });
+                if (list.children.length) body.appendChild(list);
               } else {
+                if (el.tagName === 'P' && el.closest && el.closest('blockquote,ul,ol')) return;
                 var txt = (el.innerText || '').trim();
+                if (!txt) return;
+                if (el.tagName === 'H1' && txt.toLowerCase() === normTitle) return;
                 if (txt.length < 15 && el.tagName === 'P') return;
-                var node = document.createElement(el.tagName === 'H1' ? 'h2' : el.tagName);
+                var node = document.createElement(el.tagName === 'H1' ? 'h2' : el.tagName.toLowerCase());
                 node.innerText = txt;
                 if (el.tagName === 'PRE') {
                   node.style.cssText = 'background:#141E30;padding:12px;border-radius:10px;overflow-x:auto;font-family:monospace;font-size:13px;color:#BAE6FD;';

@@ -24,13 +24,36 @@ object WebAppShortcutHelper {
     suspend fun pinWebsite(context: Context, url: String, title: String, faviconUrl: String) {
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
             withContext(Dispatchers.Main) {
-                Toast.makeText(context, "Tu launcher no permite fijar accesos directos", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Tu launcher no permite fijar accesos directos",
+                        "Your launcher does not support pinning shortcuts",
+                        "Votre lanceur ne permet pas d'épingler des raccourcis",
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
             return
         }
-        val cleanUrl = TrackingCleaner.cleanUrl(url)
-        val host = try { Uri.parse(cleanUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "Web" }
-        val label = title.trim().ifBlank { host }.take(28)
+        val cleanUrl = TrackingCleaner.cleanUrl(url.trim())
+        val scheme = try { Uri.parse(cleanUrl).scheme?.lowercase().orEmpty() } catch (_: Exception) { "" }
+        if (scheme != "http" && scheme != "https") {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Solo se pueden fijar páginas web HTTP/HTTPS",
+                        "Only HTTP/HTTPS web pages can be pinned",
+                        "Seules les pages HTTP/HTTPS peuvent être épinglées",
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return
+        }
+        val host = try { Uri.parse(cleanUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { "" }
+        val label = title.trim().ifBlank { host.ifBlank { "Web" } }.take(28)
         val bitmap = withContext(Dispatchers.IO) { fetchBitmap(faviconUrl) }
         val icon = if (bitmap != null) {
             IconCompat.createWithBitmap(bitmap)
@@ -49,22 +72,39 @@ object WebAppShortcutHelper {
             .setIntent(launchIntent)
             .build()
         withContext(Dispatchers.Main) {
-            ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
-            Toast.makeText(context, "Añadiendo \"$label\" al escritorio...", Toast.LENGTH_SHORT).show()
+            val ok = ShortcutManagerCompat.requestPinShortcut(context, shortcut, null)
+            val msg = if (ok) {
+                com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    "Añadiendo \"$label\" al escritorio...",
+                    "Adding \"$label\" to home screen...",
+                    "Ajout de « $label » à l'écran d'accueil...",
+                )
+            } else {
+                com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    "No se pudo fijar \"$label\"",
+                    "Could not pin \"$label\"",
+                    "Impossible d'épingler « $label »",
+                )
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun fetchBitmap(iconUrl: String): Bitmap? {
         if (iconUrl.isBlank()) return null
+        var conn: HttpURLConnection? = null
         return try {
-            val conn = (URL(iconUrl).openConnection() as HttpURLConnection).apply {
+            conn = (URL(iconUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 5000
                 readTimeout = 5000
-                setRequestProperty("User-Agent", "NavegadorBro/2.0")
+                setRequestProperty("User-Agent", "NavegadorBro/2.1")
             }
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
             conn.inputStream.use { BitmapFactory.decodeStream(it) }
         } catch (_: Exception) {
             null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
         }
     }
 }

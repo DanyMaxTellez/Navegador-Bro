@@ -175,6 +175,12 @@ class BookmarksRepository(context: Context) {
     private fun normalizeUrl(raw: String): String {
         val t = raw.trim()
         if (t.isEmpty()) return "https://www.google.com"
-        return if (t.contains("://")) t else "https://$t"
+        if (t == BroBookmark.BRO_AI_URL ||
+            t.startsWith("http://", ignoreCase = true) ||
+            t.startsWith("https://", ignoreCase = true)
+        ) {
+            return t
+        }
+        return if (t.contains("://")) "https://www.google.com" else "https://$t"
     }
 }

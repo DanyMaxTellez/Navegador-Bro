@@ -30,7 +30,12 @@ private val basePreviewClient: OkHttpClient by lazy {
  * and direct streams play smoothly without HTTP 403.
  */
 @OptIn(UnstableApi::class)
-fun createPreviewPlayer(context: Context, media: DetectedMedia, userAgent: String): ExoPlayer {
+fun createPreviewPlayer(
+    context: Context,
+    media: DetectedMedia,
+    userAgent: String,
+    isIncognito: Boolean = false,
+): ExoPlayer {
     val ua = userAgent.ifBlank { FALLBACK_UA }
     val effOrigin = media.origin.ifBlank { HttpHelper.originOf(media.referer) }
     val forbidden = setOf("host", "content-length", "connection", "accept-encoding", "cookie", "referer", "origin", "user-agent")
@@ -39,17 +44,17 @@ fun createPreviewPlayer(context: Context, media: DetectedMedia, userAgent: Strin
         .addInterceptor { chain ->
             val origReq = chain.request()
             val reqUrl = origReq.url.toString()
-            val cookie = try { CookieManager.getInstance().getCookie(reqUrl).orEmpty() } catch (_: Exception) { "" }
+            val cookie = if (isIncognito) "" else try { CookieManager.getInstance().getCookie(reqUrl).orEmpty() } catch (_: Exception) { "" }
             val builder = origReq.newBuilder()
                 .header("User-Agent", ua)
                 .header("Accept", "*/*")
                 .header("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
             media.extraHeaders.forEach { (k, v) ->
-                if (k.lowercase() !in forbidden && v.isNotBlank()) builder.header(k, v)
+                if (k.lowercase() !in forbidden && v.isNotBlank()) runCatching { builder.header(k, v) }
             }
-            if (cookie.isNotBlank()) builder.header("Cookie", cookie)
-            if (media.referer.isNotBlank()) builder.header("Referer", media.referer)
-            if (effOrigin.isNotBlank()) builder.header("Origin", effOrigin)
+            if (cookie.isNotBlank()) runCatching { builder.header("Cookie", cookie) }
+            if (media.referer.isNotBlank()) runCatching { builder.header("Referer", media.referer) }
+            if (effOrigin.isNotBlank()) runCatching { builder.header("Origin", effOrigin) }
             chain.proceed(builder.build())
         }
         .build()
