@@ -14,13 +14,18 @@ import java.net.URLEncoder
 
 private val mainHandler = Handler(Looper.getMainLooper())
 
-class BrowserTab(val id: Long, initialUrl: String, val isIncognito: Boolean = false) {
+class BrowserTab(
+    val id: Long,
+    initialUrl: String,
+    val isIncognito: Boolean = false,
+    initialDesktopMode: Boolean = false,
+) {
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf("")
     var progress by mutableIntStateOf(10)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
-    var desktopMode by mutableStateOf(false)
+    var desktopMode by mutableStateOf(initialDesktopMode)
     var darkWebMode by mutableStateOf(false)
     var readerMode by mutableStateOf(false)
     val detectedMedia = mutableStateListOf<DetectedMedia>()
@@ -39,13 +44,18 @@ class BrowserTab(val id: Long, initialUrl: String, val isIncognito: Boolean = fa
         ReaderMode.apply(webView, readerMode)
     }
 
+    fun applyInitialDesktopUserAgent(wv: WebView) {
+        if (defaultUa.isBlank()) defaultUa = wv.settings.userAgentString.orEmpty()
+        if (desktopMode) {
+            wv.settings.userAgentString = DESKTOP_UA
+        }
+    }
+
     fun toggleDesktopMode() {
         val wv = webView ?: return
         if (defaultUa.isBlank()) defaultUa = wv.settings.userAgentString.orEmpty()
         desktopMode = !desktopMode
-        wv.settings.userAgentString = if (desktopMode) {
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        } else defaultUa
+        wv.settings.userAgentString = if (desktopMode) DESKTOP_UA else defaultUa
         wv.settings.useWideViewPort = true
         wv.settings.loadWithOverviewMode = true
         val cur = wv.url.orEmpty().ifBlank { url }
@@ -56,6 +66,11 @@ class BrowserTab(val id: Long, initialUrl: String, val isIncognito: Boolean = fa
         } else {
             wv.reload()
         }
+    }
+
+    companion object {
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 
     fun applyPageModes(wv: WebView?) {
@@ -155,13 +170,19 @@ class BrowserController {
         get() = if (!isOnHome && activeIndex in tabs.indices) tabs[activeIndex] else null
 
     /** Opens a URL: creates a new tab when launched from Home, or navigates the active tab. */
-    fun openUrl(raw: String, forceNewTab: Boolean = false, incognito: Boolean = incognitoMode) {
+    fun openUrl(
+        raw: String,
+        forceNewTab: Boolean = false,
+        incognito: Boolean = incognitoMode,
+        desktopMode: Boolean = false,
+    ) {
         val rawTarget = toUrlOrGoogleSearch(raw) ?: return
         val target = HttpsOnlyGuard.upgradeIfNeeded(TrackingCleaner.cleanUrl(rawTarget))
-        val activeMismatch = activeIndex in tabs.indices && tabs[activeIndex].isIncognito != incognito
+        val activeMismatch = activeIndex in tabs.indices &&
+            (tabs[activeIndex].isIncognito != incognito || (desktopMode && !tabs[activeIndex].desktopMode))
         if (isOnHome || forceNewTab || activeIndex !in tabs.indices || activeMismatch) {
             if (tabs.size >= 15) closeTab(0)
-            val tab = BrowserTab(nextId++, target, isIncognito = incognito)
+            val tab = BrowserTab(nextId++, target, isIncognito = incognito, initialDesktopMode = desktopMode)
             tabs.add(tab)
             activeIndex = tabs.lastIndex
             isOnHome = false

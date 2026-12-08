@@ -30,7 +30,8 @@ object BroDimens {
 
 object BroUrls {
     const val GEMINI = "https://gemini.google.com/"
-    const val LENS_WEB = "https://lens.google.com/"
+    const val LENS_WEB = "https://www.google.com/?olud"
+    const val LENS_UPLOAD_BY_URL = "https://lens.google.com/uploadbyurl?url="
     const val GOOGLE_SEARCH = "https://www.google.com/search?q="
 }
 

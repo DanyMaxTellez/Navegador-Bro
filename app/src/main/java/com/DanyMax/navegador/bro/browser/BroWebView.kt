@@ -29,6 +29,10 @@ fun BroWebViewHost(
     onHttpsFallback: (httpUrl: String) -> Unit = {},
     onCustomViewChanged: (view: android.view.View?, callback: WebChromeClient.CustomViewCallback?) -> Unit = { _, _ -> },
     onLongPressTarget: (com.DanyMax.navegador.bro.ui.WebHitTarget) -> Unit = {},
+    onShowFileChooser: (
+        callback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+        params: WebChromeClient.FileChooserParams?,
+    ) -> Boolean = { _, _ -> false },
     modifier: Modifier = Modifier,
 ) {
     key(tab.id) {
@@ -37,7 +41,7 @@ fun BroWebViewHost(
             factory = { ctx ->
                 val wv = tab.webView ?: createConfiguredWebView(
                     ctx, tab, onDownloadRequest, onPageVisited, onRedirectBlocked,
-                    onHttpsFallback, onCustomViewChanged, onLongPressTarget,
+                    onHttpsFallback, onCustomViewChanged, onLongPressTarget, onShowFileChooser,
                 ).also {
                     tab.webView = it
                     if (tab.url.isNotBlank()) it.loadUrl(tab.url)
@@ -64,6 +68,10 @@ private fun createConfiguredWebView(
     onHttpsFallback: (httpUrl: String) -> Unit,
     onCustomViewChanged: (view: android.view.View?, callback: WebChromeClient.CustomViewCallback?) -> Unit,
     onLongPressTarget: (com.DanyMax.navegador.bro.ui.WebHitTarget) -> Unit,
+    onShowFileChooser: (
+        callback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+        params: WebChromeClient.FileChooserParams?,
+    ) -> Boolean,
 ): WebView {
     return WebView(context).apply {
         if (tab.isIncognito) {
@@ -90,6 +98,7 @@ private fun createConfiguredWebView(
                 safeBrowsingEnabled = true
             }
         }
+        tab.applyInitialDesktopUserAgent(this)
         val cm = IncognitoProfileManager.cookieManagerFor(this, tab.isIncognito)
         cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(this, false)
@@ -201,6 +210,15 @@ private fun createConfiguredWebView(
                 callback: android.webkit.GeolocationPermissions.Callback?,
             ) {
                 callback?.invoke(origin, false, false)
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: android.webkit.ValueCallback<Array<android.net.Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                if (filePathCallback == null) return false
+                return onShowFileChooser(filePathCallback, fileChooserParams)
             }
         }
 

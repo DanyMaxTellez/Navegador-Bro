@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -53,6 +54,7 @@ fun WebLinkContextMenu(
     onCopyUrl: (String) -> Unit,
     onShareUrl: (String) -> Unit,
     onDownloadImage: (String) -> Unit,
+    onSearchImageWithLens: (String) -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
     val previewUrl = target.linkUrl ?: target.imageUrl.orEmpty()
@@ -111,6 +113,13 @@ fun WebLinkContextMenu(
             target.imageUrl?.let { img ->
                 if (target.linkUrl != null) {
                     HorizontalDivider(color = BroColors.DockBorder, modifier = Modifier.padding(vertical = 4.dp))
+                }
+                HitMenuRow(
+                    Icons.Rounded.ImageSearch,
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar imagen con Google Lens", "Search image with Google Lens", "Rechercher avec Google Lens"),
+                    Color(0xFF38BDF8),
+                ) {
+                    onDismiss(); onSearchImageWithLens(img)
                 }
                 HitMenuRow(Icons.Rounded.Download, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Descargar imagen", "Download image", "Télécharger l'image"), Color(0xFF34D399)) {
                     onDismiss(); onDownloadImage(img)

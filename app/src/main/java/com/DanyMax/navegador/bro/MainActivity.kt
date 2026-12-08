@@ -3,7 +3,6 @@ package com.DanyMax.navegador.bro
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.res.Configuration
-import android.net.Uri
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import android.util.Rational
@@ -121,14 +120,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGoogleLens() {
-        val lens = packageManager.getLaunchIntentForPackage("com.google.ar.lens")
-        if (lens != null) {
-            try { startActivity(lens); return } catch (_: Exception) {}
-        }
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("googleapp://lens")))
-        } catch (_: Exception) {
-            controller.openUrl(BroUrls.LENS_WEB)
-        }
+        controller.openUrl(BroUrls.LENS_WEB, forceNewTab = true, desktopMode = true)
     }
 }
