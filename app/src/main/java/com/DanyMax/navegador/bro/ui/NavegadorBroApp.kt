@@ -207,6 +207,9 @@ fun NavegadorBroApp(
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.DanyMax.navegador.bro.browser.IncognitoProfileManager.cleanupOrphanedProfiles()
+        if (shieldRepo.needsMigrationRefresh) {
+            shieldRepo.updateAllEnabled()
+        }
     }
 
     androidx.compose.runtime.LaunchedEffect(blockedRedirectUrl) {
@@ -436,6 +439,7 @@ fun NavegadorBroApp(
                                     )
                                     TextButton(onClick = {
                                         blockedRedirectUrl = null
+                                        com.DanyMax.navegador.bro.browser.AdBlocker.allowRedirectHostForSession(blockedUrl)
                                         controller.openUrl(blockedUrl)
                                     }) { Text("Permitir", color = Color(0xFF22D3EE)) }
                                 }
@@ -634,7 +638,16 @@ fun NavegadorBroApp(
                     onToggleAntiRedirect = { shieldRepo.setAntiRedirectEnabled(it) },
                     onToggleHttpsOnly = { shieldRepo.setHttpsOnlyEnabled(it) },
                     onOpenFilters = { showShieldFilters = true },
-                    onAddWhitelist = { shieldRepo.addWhitelist(it); Toast.makeText(ctx, "Añadido a lista blanca", Toast.LENGTH_SHORT).show() },
+                    onAddWhitelist = { domain ->
+                        shieldRepo.addWhitelist(domain)
+                        Toast.makeText(ctx, "Añadido a lista blanca", Toast.LENGTH_SHORT).show()
+                        val cleanDomain = domain.trim().lowercase().removePrefix("https://").removePrefix("http://")
+                            .substringBefore('/').removePrefix("www.")
+                        val curHost = activeTab?.host?.removePrefix("www.").orEmpty().lowercase()
+                        if (curHost.isNotEmpty() && cleanDomain.isNotEmpty() && (curHost == cleanDomain || curHost.endsWith(".$cleanDomain"))) {
+                            controller.reload()
+                        }
+                    },
                     onRemoveWhitelist = { shieldRepo.removeWhitelist(it) },
                 )
             }

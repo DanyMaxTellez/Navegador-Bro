@@ -38,6 +38,7 @@ class WebAppActivity : ComponentActivity() {
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     private lateinit var rootContainer: FrameLayout
     @Volatile private var currentPageUrl: String = ""
+    @Volatile private var awaitingInitialLoad: Boolean = true
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,7 +91,13 @@ class WebAppActivity : ComponentActivity() {
                         view?.loadUrl(upgraded)
                         return true
                     }
-                    return AdBlocker.shouldBlockNavigation(currentPageUrl, u, request?.hasGesture() == true)
+                    return request?.isForMainFrame != false &&
+                        AdBlocker.shouldBlockNavigation(
+                            currentPageUrl,
+                            u,
+                            request?.hasGesture() == true,
+                            isInitialLoad = awaitingInitialLoad,
+                        )
                 }
 
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -102,7 +109,10 @@ class WebAppActivity : ComponentActivity() {
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (!url.isNullOrBlank()) currentPageUrl = url
+                    if (!url.isNullOrBlank()) {
+                        currentPageUrl = url
+                        if (url != "about:blank") awaitingInitialLoad = false
+                    }
                     CosmeticAndScriptlets.applyIfAllowed(view, currentPageUrl)
                 }
             }

@@ -114,7 +114,15 @@ private fun createConfiguredWebView(
                 val targetUrl = request?.url?.toString().orEmpty()
                 val scheme = request?.url?.scheme?.lowercase().orEmpty()
                 if (scheme != "http" && scheme != "https") return true
-                if (AdBlocker.shouldBlockNavigation(tab.url, targetUrl, request?.hasGesture() == true)) {
+                if (request?.isForMainFrame != false &&
+                    AdBlocker.shouldBlockNavigation(
+                        tab.url,
+                        targetUrl,
+                        request?.hasGesture() == true,
+                        isInitialLoad = tab.awaitingInitialLoad,
+                    )
+                ) {
+                    tab.progress = 100
                     post { onRedirectBlocked(targetUrl) }
                     return true
                 }
@@ -172,7 +180,10 @@ private fun createConfiguredWebView(
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (!url.isNullOrBlank()) tab.url = url
+                if (!url.isNullOrBlank()) {
+                    tab.url = url
+                    if (url != "about:blank") tab.awaitingInitialLoad = false
+                }
                 tab.title = view?.title.orEmpty()
                 tab.progress = 100
                 tab.canGoBack = view?.canGoBack() == true

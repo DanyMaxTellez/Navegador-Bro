@@ -38,6 +38,7 @@ object SessionBurner {
         historyRepo.clearAll()
         HlsManifestCache.clear()
         HttpsOnlyGuard.clearSessionExceptions()
+        AdBlocker.clearSessionExceptions()
         IncognitoProfileManager.cleanupOrphanedProfiles()
     }
 }

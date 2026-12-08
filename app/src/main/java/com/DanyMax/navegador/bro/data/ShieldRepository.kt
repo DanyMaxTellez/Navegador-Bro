@@ -25,17 +25,18 @@ class ShieldRepository(context: Context) {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    var needsMigrationRefresh: Boolean = false
+        private set
+
     private val _config = MutableStateFlow(loadConfig())
     val config: StateFlow<ShieldConfig> = _config.asStateFlow()
 
     init {
-        rebuildAdBlocker(_config.value)
+        _config.value = migrateOrRebuild(_config.value)
     }
 
     fun reload() {
-        val loaded = loadConfig()
-        val total = rebuildAdBlocker(loaded)
-        _config.value = loaded.copy(totalActiveRules = total)
+        _config.value = migrateOrRebuild(loadConfig())
     }
 
     fun setAdBlockEnabled(enabled: Boolean) {
@@ -94,6 +95,7 @@ class ShieldRepository(context: Context) {
             }
         }
         updateConfig(_config.value.copy(lists = currentLists))
+        needsMigrationRefresh = false
         updatedCount
     }
 
@@ -115,65 +117,129 @@ class ShieldRepository(context: Context) {
                 resp.body?.string().orEmpty()
             }
             if (body.length < 20) return null
-            val domains = extractDomains(body)
+            val (globalHosts, thirdPartyHosts) = parseFilterList(body)
             val file = File(filtersDir, "${src.id}.txt")
-            val text = domains.joinToString("\n")
-            file.writeText(text)
+            val lines = ArrayList<String>(globalHosts.size + thirdPartyHosts.size).apply {
+                addAll(globalHosts)
+                thirdPartyHosts.forEach { add("3p:$it") }
+            }
+            file.writeText(lines.joinToString("\n"))
             src.copy(
                 lastUpdatedMs = System.currentTimeMillis(),
                 sizeBytes = body.toByteArray().size.toLong(),
-                ruleCount = domains.size,
+                ruleCount = globalHosts.size + thirdPartyHosts.size,
             )
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun extractDomains(raw: String): Set<String> {
-        val out = HashSet<String>(4096)
+    private fun parseFilterList(raw: String): Pair<Set<String>, Set<String>> {
+        val globalHosts = HashSet<String>(4096)
+        val thirdPartyHosts = HashSet<String>(1024)
+        val exceptions = HashSet<String>(128)
         raw.lineSequence().forEach { line ->
             val t = line.trim()
-            if (t.isEmpty() || t.startsWith("!") || t.startsWith("#") || t.startsWith("@@") || t.contains("##")) return@forEach
-            val host = when {
-                // ABP format: ||example.com^ or ||example.com^$third-party
+            if (t.isEmpty() || t.startsWith("!") || t.startsWith("#") || t.startsWith("[")) return@forEach
+            if (t.contains("##") || t.contains("#@#") || t.contains("#?#") || t.contains("#$#")) return@forEach
+            if (t.startsWith("@@")) {
+                if (t.startsWith("@@||") && t.endsWith("^")) {
+                    val h = t.substring(4, t.length - 1).lowercase().removePrefix("www.")
+                    if (HOST_REGEX.matches(h)) exceptions.add(h)
+                }
+                return@forEach
+            }
+            when {
                 t.startsWith("||") -> {
                     val after = t.substring(2)
-                    val end = after.indexOfAny(charArrayOf('^', '/', '$', '*'))
-                    if (end > 0 && (after[end] == '^' || after[end] == '$')) after.substring(0, end) else ""
+                    val caret = after.indexOf('^')
+                    if (caret > 0) {
+                        val host = after.substring(0, caret).lowercase().removePrefix("www.")
+                        if (HOST_REGEX.matches(host) && host != "localhost") {
+                            val tail = after.substring(caret + 1)
+                            when {
+                                tail.isEmpty() -> globalHosts.add(host)
+                                tail.startsWith("$") -> {
+                                    val opts = tail.substring(1).split(',')
+                                        .map { it.trim().lowercase() }
+                                        .filter { it.isNotEmpty() }
+                                    if (opts.isNotEmpty() && opts.all { it in PURE_3P_OPTS }) {
+                                        thirdPartyHosts.add(host)
+                                    } else if (opts.isNotEmpty() && opts.all { it in PURE_GLOBAL_OPTS }) {
+                                        globalHosts.add(host)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                // Hosts format: 0.0.0.0 example.com or 127.0.0.1 example.com
                 t.startsWith("0.0.0.0 ") || t.startsWith("127.0.0.1 ") -> {
-                    t.substringAfter(' ').trim().substringBefore(' ').substringBefore('#')
+                    val host = t.substringAfter(' ').trim()
+                        .substringBefore(' ').substringBefore('\t').substringBefore('#')
+                        .lowercase().removePrefix("www.")
+                    if (HOST_REGEX.matches(host) && host != "localhost") globalHosts.add(host)
                 }
-                // Plain domain list (e.g. Spam404)
-                !t.contains(' ') && !t.contains('/') && t.contains('.') -> t
-                else -> ""
-            }.lowercase().removePrefix("www.")
-            if (host.length in 4..120 && host.contains('.') && host != "localhost" && !host.startsWith(".")) {
-                out.add(host)
+                !t.contains(' ') && !t.contains('/') && !t.contains('$') && !t.contains('*') && !t.contains('|') -> {
+                    val host = t.lowercase().removePrefix("www.")
+                    if (HOST_REGEX.matches(host) && host != "localhost") globalHosts.add(host)
+                }
             }
         }
-        return out
+        globalHosts.removeAll(exceptions)
+        thirdPartyHosts.removeAll(exceptions)
+        thirdPartyHosts.removeAll(globalHosts)
+        return globalHosts to thirdPartyHosts
+    }
+
+    private fun migrateOrRebuild(cfg: ShieldConfig): ShieldConfig {
+        if (cfg.filterFormatVersion < ShieldConfig.CURRENT_FILTER_FORMAT_VERSION) {
+            val hadCached = filtersDir.listFiles()?.any { it.extension == "txt" } == true
+            filtersDir.listFiles()?.forEach { if (it.extension == "txt") it.delete() }
+            val migratedLists = cfg.lists.map { it.copy(lastUpdatedMs = 0L, sizeBytes = 0L, ruleCount = 0) }
+            val migrated = cfg.copy(
+                lists = migratedLists,
+                filterFormatVersion = ShieldConfig.CURRENT_FILTER_FORMAT_VERSION,
+            )
+            val total = rebuildAdBlocker(migrated)
+            val finalCfg = migrated.copy(totalActiveRules = total)
+            persistConfig(finalCfg)
+            needsMigrationRefresh = hadCached
+            return finalCfg
+        }
+        val total = rebuildAdBlocker(cfg)
+        return cfg.copy(totalActiveRules = total)
     }
 
     private fun updateConfig(cfg: ShieldConfig) {
         val total = rebuildAdBlocker(cfg)
         val finalCfg = cfg.copy(totalActiveRules = total)
         _config.value = finalCfg
+        persistConfig(finalCfg)
+    }
+
+    private fun persistConfig(cfg: ShieldConfig) {
         try {
             val tmp = File(configFile.parentFile, "bro_shield.tmp")
-            tmp.writeText(finalCfg.toJson().toString())
-            if (!tmp.renameTo(configFile)) configFile.writeText(finalCfg.toJson().toString())
+            tmp.writeText(cfg.toJson().toString())
+            if (!tmp.renameTo(configFile)) configFile.writeText(cfg.toJson().toString())
         } catch (_: Exception) {}
     }
 
     private fun rebuildAdBlocker(cfg: ShieldConfig): Int {
         val combined = HashSet<String>(8192)
+        val thirdParty = HashSet<String>(2048)
         cfg.lists.filter { it.enabled }.forEach { src ->
             val f = File(filtersDir, "${src.id}.txt")
             if (f.exists()) {
                 try {
-                    f.forEachLine { l -> if (l.isNotEmpty()) combined.add(l) }
+                    f.forEachLine { line ->
+                        if (line.startsWith("3p:")) {
+                            val h = line.substring(3)
+                            if (HOST_REGEX.matches(h)) thirdParty.add(h)
+                        } else if (line.isNotEmpty() && HOST_REGEX.matches(line)) {
+                            combined.add(line)
+                        }
+                    }
                 } catch (_: Exception) {}
             }
         }
@@ -183,6 +249,7 @@ class ShieldRepository(context: Context) {
             antiRedirect = cfg.antiRedirectEnabled,
             extraHosts = combined,
             whitelist = cfg.whitelist,
+            thirdPartyHosts = thirdParty,
         )
         return AdBlocker.activeRuleCount()
     }
@@ -191,5 +258,11 @@ class ShieldRepository(context: Context) {
         if (configFile.exists()) ShieldConfig.fromJson(JSONObject(configFile.readText())) else ShieldConfig()
     } catch (_: Exception) {
         ShieldConfig()
+    }
+
+    companion object {
+        private val HOST_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
+        private val PURE_3P_OPTS = hashSetOf("third-party", "3p")
+        private val PURE_GLOBAL_OPTS = hashSetOf("all", "document", "popup")
     }
 }

@@ -40,11 +40,13 @@ data class ShieldConfig(
     val whitelist: Set<String> = emptySet(),
     val lists: List<FilterListSource> = DEFAULT_FILTER_LISTS,
     val totalActiveRules: Int = 0,
+    val filterFormatVersion: Int = CURRENT_FILTER_FORMAT_VERSION,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("adBlock", adBlockEnabled)
         put("antiRedirect", antiRedirectEnabled)
         put("httpsOnly", httpsOnlyEnabled)
+        put("filterFormatVersion", filterFormatVersion)
         put("whitelist", JSONArray(whitelist.toList()))
         val arr = JSONArray()
         lists.forEach { arr.put(it.toJson()) }
@@ -52,6 +54,8 @@ data class ShieldConfig(
     }
 
     companion object {
+        const val CURRENT_FILTER_FORMAT_VERSION = 2
+
         val DEFAULT_FILTER_LISTS = listOf(
             FilterListSource("peter_lowe", "Peter Lowe's list", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", true),
             FilterListSource("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", true),
@@ -79,6 +83,7 @@ data class ShieldConfig(
                 httpsOnlyEnabled = j.optBoolean("httpsOnly", false),
                 whitelist = wl,
                 lists = parsedLists,
+                filterFormatVersion = j.optInt("filterFormatVersion", 1),
             )
         }
     }

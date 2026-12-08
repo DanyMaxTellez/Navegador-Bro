@@ -30,6 +30,7 @@ class BrowserTab(
     var readerMode by mutableStateOf(false)
     val detectedMedia = mutableStateListOf<DetectedMedia>()
     @Volatile var lastIframeUrl: String = ""
+    @Volatile var awaitingInitialLoad: Boolean = true
     var webView: WebView? = null
     private var defaultUa: String = ""
 
@@ -190,6 +191,7 @@ class BrowserController {
             val tab = tabs[activeIndex]
             tab.url = target
             tab.progress = 10
+            tab.awaitingInitialLoad = true
             tab.webView?.loadUrl(target)
         }
     }
