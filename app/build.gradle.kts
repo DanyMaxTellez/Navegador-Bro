@@ -1,7 +1,25 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val keyPropertiesFile = rootProject.file("key.properties")
+val keyProperties = Properties().apply {
+    if (keyPropertiesFile.exists()) {
+        keyPropertiesFile.inputStream().use { load(it) }
+    }
+}
+val releaseStorePath = keyProperties.getProperty("storeFile") ?: System.getenv("BRO_KEYSTORE_PATH")
+val releaseStoreFile = releaseStorePath?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+val releaseStorePassword = keyProperties.getProperty("storePassword") ?: System.getenv("BRO_KEYSTORE_PASSWORD")
+val releaseKeyAlias = keyProperties.getProperty("keyAlias") ?: System.getenv("BRO_KEY_ALIAS")
+val releaseKeyPassword = keyProperties.getProperty("keyPassword") ?: System.getenv("BRO_KEY_PASSWORD")
+val hasReleaseKeystore = releaseStoreFile?.exists() == true &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "com.DanyMax.navegador.bro"
@@ -16,6 +34,17 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
 
+    if (hasReleaseKeystore) {
+        signingConfigs {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -24,7 +53,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 
