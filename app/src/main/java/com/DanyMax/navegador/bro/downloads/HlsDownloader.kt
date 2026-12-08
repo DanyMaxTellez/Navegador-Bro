@@ -142,15 +142,20 @@ class HlsDownloader {
     }
 
     private suspend fun fetchBytesWithRetry(url: String, item: DownloadItem, profile: HeaderProfile): ByteArray {
+        val backoffMs = longArrayOf(1500L, 3000L, 6000L)
         var lastErr: Exception? = null
-        repeat(3) { attempt ->
+        for (attempt in 0..backoffMs.size) {
             try {
                 return fetchBytes(url, item, profile)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 lastErr = e
-                if (attempt < 2) kotlinx.coroutines.delay((attempt + 1) * 700L)
+                if (attempt < backoffMs.size && isTransientDownloadError(e)) {
+                    kotlinx.coroutines.delay(backoffMs[attempt])
+                } else {
+                    throw e
+                }
             }
         }
         throw (lastErr ?: IllegalStateException("Error de red"))
@@ -250,7 +255,7 @@ class HlsDownloader {
             url, item.userAgent, item.cookie, item.referer, item.origin, extraHeaders = item.extraHeaders
         )
         return resp.use { r ->
-            if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
+            if (!r.isSuccessful) throw HttpStatusException(r.code)
             (r.body?.string().orEmpty()) to profile
         }
     }
@@ -262,7 +267,7 @@ class HlsDownloader {
             HttpHelper.executeWithFallback(url, item.userAgent, item.cookie, item.referer, item.origin, extraHeaders = item.extraHeaders).first
         } else first
         return resp.use { r ->
-            if (!r.isSuccessful) throw IllegalStateException("HTTP ${r.code}")
+            if (!r.isSuccessful) throw HttpStatusException(r.code)
             r.body?.bytes() ?: ByteArray(0)
         }
     }

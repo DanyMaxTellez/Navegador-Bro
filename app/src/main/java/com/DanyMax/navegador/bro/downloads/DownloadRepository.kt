@@ -2,7 +2,13 @@ package com.DanyMax.navegador.bro.downloads
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.widget.Toast
@@ -12,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,22 +27,58 @@ import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-class DownloadRepository(private val context: Context) {
+class DownloadRepository private constructor(context: Context) {
+    private val appCtx = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val engine = MultiThreadEngine(context)
-    private val storeFile = File(context.filesDir, "bro_downloads.json")
+    private val engine = MultiThreadEngine(appCtx)
+    private val storeFile = File(appCtx.filesDir, "bro_downloads.json")
     private val jobs = ConcurrentHashMap<String, Job>()
     private val deletedIds = ConcurrentHashMap.newKeySet<String>()
 
     private val _items = MutableStateFlow(loadInitial())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
 
+    init {
+        registerNetworkCallback()
+        // Auto-resume downloads that were active when the process was previously killed
+        _items.value.filter { it.autoResume && it.status == DownloadStatus.PAUSED }.forEach { item ->
+            upsert(item.copy(status = DownloadStatus.QUEUED, error = "", autoResume = false), saveDisk = true, allowInsert = false)
+            startJob(item.id)
+        }
+    }
+
+    private fun registerNetworkCallback() {
+        try {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val caps = cm.getNetworkCapabilities(network)
+                    if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == false) return
+                    resumeNetworkFailedDownloads()
+                }
+            })
+        } catch (e: Exception) {
+            Log.w(TAG, "registerDefaultNetworkCallback failed", e)
+        }
+    }
+
+    private fun resumeNetworkFailedDownloads() {
+        _items.value
+            .filter { it.status == DownloadStatus.FAILED && it.retryableFailure && it.id !in deletedIds && !jobs.containsKey(it.id) }
+            .forEach { item ->
+                upsert(item.copy(status = DownloadStatus.QUEUED, error = "", retryableFailure = false), saveDisk = true, allowInsert = false)
+                startJob(item.id)
+            }
+    }
+
     private fun loadInitial(): List<DownloadItem> {
         return try {
             if (!storeFile.exists()) return emptyList()
             val arr = JSONArray(storeFile.readText())
             List(arr.length()) { DownloadItem.fromJson(arr.getJSONObject(it)) }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load downloads store", e)
             emptyList()
         }
     }
@@ -52,15 +95,22 @@ class DownloadRepository(private val context: Context) {
         extraHeaders: Map<String, String> = emptyMap(),
         isIncognito: Boolean = false,
     ): DownloadItem {
-        val cleanName = fileNameOverride.trim().ifBlank { URLUtil.guessFileName(url, contentDisposition, mimeType) }
+        val trimmedUrl = url.trim()
+        // Avoid spawning duplicate active downloads for the exact same URL
+        val existingActive = _items.value.firstOrNull {
+            it.url == trimmedUrl && (it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING)
+        }
+        if (existingActive != null) return existingActive
+
+        val cleanName = fileNameOverride.trim().ifBlank { URLUtil.guessFileName(trimmedUrl, contentDisposition, mimeType) }
         val cookie = if (isIncognito) {
             ""
         } else {
-            try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+            try { CookieManager.getInstance().getCookie(trimmedUrl).orEmpty() } catch (_: Exception) { "" }
         }
         val item = DownloadItem(
             id = "dl_${System.nanoTime()}",
-            url = url.trim(),
+            url = trimmedUrl,
             fileName = cleanName,
             mimeType = mimeType.ifBlank { "application/octet-stream" },
             userAgent = userAgent,
@@ -79,30 +129,59 @@ class DownloadRepository(private val context: Context) {
     fun pause(id: String) {
         jobs.remove(id)?.cancel()
         val cur = _items.value.firstOrNull { it.id == id } ?: return
-        upsert(cur.copy(status = DownloadStatus.PAUSED, speedBps = 0L), saveDisk = true, allowInsert = false)
+        upsert(cur.copy(status = DownloadStatus.PAUSED, speedBps = 0L, error = "", retryableFailure = false, autoResume = false), saveDisk = true, allowInsert = false)
     }
 
     fun resume(id: String) {
         if (id in deletedIds) return
         val cur = _items.value.firstOrNull { it.id == id } ?: return
         if (cur.status == DownloadStatus.DOWNLOADING) return
-        upsert(cur.copy(status = DownloadStatus.QUEUED, error = ""), saveDisk = true, allowInsert = false)
+        val restartingFromZero = !cur.resumable && cur.downloadedBytes > 0L
+        val next = if (restartingFromZero) {
+            cur.copy(status = DownloadStatus.QUEUED, downloadedBytes = 0L, error = "", retryableFailure = false)
+        } else {
+            cur.copy(status = DownloadStatus.QUEUED, error = "", retryableFailure = false)
+        }
+        if (restartingFromZero) {
+            mainHandler.post {
+                Toast.makeText(
+                    appCtx,
+                    BroI18n.tr(
+                        "El servidor no admite reanudación · Reiniciando desde 0%",
+                        "Server does not support resume · Restarting from 0%",
+                        "Reprise non prise en charge · Redémarrage à 0 %",
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        upsert(next, saveDisk = true, allowInsert = false)
         startJob(id)
     }
 
-    fun delete(id: String) {
+    fun delete(id: String, deleteFile: Boolean = false) {
         deletedIds.add(id)
         val runningJob = jobs.remove(id)
         runningJob?.cancel()
+        var target: DownloadItem? = null
         var updated: List<DownloadItem> = emptyList()
         synchronized(this) {
+            target = _items.value.firstOrNull { it.id == id }
             updated = _items.value.filterNot { it.id == id }
             _items.value = updated
         }
         persist(updated)
+        val fileUri = if (deleteFile) target?.contentUri.orEmpty() else ""
         scope.launch {
             try { runningJob?.join() } catch (_: Exception) {}
             engine.cleanupTemp(id)
+            if (fileUri.isNotBlank()) {
+                try {
+                    appCtx.contentResolver.delete(Uri.parse(fileUri), null, null)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to delete file from storage: $fileUri", e)
+                }
+            }
         }
     }
 
@@ -126,31 +205,65 @@ class DownloadRepository(private val context: Context) {
         jobs.remove(id)?.cancel()
         val job = scope.launch {
             val currentJob = coroutineContext[Job]
-            val startItem = _items.value.firstOrNull { it.id == id } ?: return@launch
             try {
-                val done = engine.runDownload(startItem) { progressItem ->
-                    upsert(progressItem, saveDisk = false, allowInsert = false)
+                var attempt = 0
+                while (true) {
+                    if (id in deletedIds) return@launch
+                    val startItem = _items.value.firstOrNull { it.id == id } ?: return@launch
+                    try {
+                        val done = engine.runDownload(startItem) { progressItem ->
+                            upsert(progressItem, saveDisk = false, allowInsert = false)
+                        }
+                        upsert(done, saveDisk = true, allowInsert = false)
+                        return@launch
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (id in deletedIds) return@launch
+                        val transient = isTransientDownloadError(e)
+                        if (transient && attempt < RETRY_DELAYS_MS.size) {
+                            val nextRetry = attempt + 1
+                            val totalRetries = RETRY_DELAYS_MS.size
+                            val cur = _items.value.firstOrNull { it.id == id } ?: startItem
+                            upsert(
+                                cur.copy(
+                                    status = DownloadStatus.QUEUED,
+                                    speedBps = 0L,
+                                    error = BroI18n.tr(
+                                        "Reintentando $nextRetry/$totalRetries...",
+                                        "Retrying $nextRetry/$totalRetries...",
+                                        "Nouvel essai $nextRetry/$totalRetries...",
+                                    ),
+                                    retryableFailure = true,
+                                ),
+                                saveDisk = true,
+                                allowInsert = false,
+                            )
+                            delay(RETRY_DELAYS_MS[attempt])
+                            attempt++
+                        } else {
+                            Log.w(TAG, "Download failed ($id, transient=$transient)", e)
+                            val cur = _items.value.firstOrNull { it.id == id } ?: startItem
+                            upsert(
+                                cur.copy(
+                                    status = DownloadStatus.FAILED,
+                                    speedBps = 0L,
+                                    error = e.message ?: BroI18n.tr("Error de red", "Network error", "Erreur réseau"),
+                                    retryableFailure = transient,
+                                ),
+                                saveDisk = true,
+                                allowInsert = false,
+                            )
+                            return@launch
+                        }
+                    }
                 }
-                upsert(done, saveDisk = true, allowInsert = false)
             } catch (_: CancellationException) {
                 if (id !in deletedIds) {
                     val cur = _items.value.firstOrNull { it.id == id }
                     if (cur != null && cur.status != DownloadStatus.COMPLETED) {
-                        upsert(cur.copy(status = DownloadStatus.PAUSED, speedBps = 0L), saveDisk = true, allowInsert = false)
+                        upsert(cur.copy(status = DownloadStatus.PAUSED, speedBps = 0L, error = "", retryableFailure = false), saveDisk = true, allowInsert = false)
                     }
-                }
-            } catch (e: Exception) {
-                if (id !in deletedIds) {
-                    val cur = _items.value.firstOrNull { it.id == id } ?: startItem
-                    upsert(
-                        cur.copy(
-                            status = DownloadStatus.FAILED,
-                            speedBps = 0L,
-                            error = e.message ?: BroI18n.tr("Error de red", "Network error", "Erreur réseau"),
-                        ),
-                        saveDisk = true,
-                        allowInsert = false,
-                    )
                 }
             } finally {
                 if (currentJob != null) {
@@ -190,7 +303,22 @@ class DownloadRepository(private val context: Context) {
                 val tmp = File(storeFile.parentFile, "bro_downloads.tmp")
                 tmp.writeText(arr.toString())
                 if (!tmp.renameTo(storeFile)) storeFile.writeText(arr.toString())
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to persist downloads", e)
+            }
         }
+    }
+
+    companion object {
+        private const val TAG = "DownloadRepository"
+        private val RETRY_DELAYS_MS = longArrayOf(2_000L, 5_000L, 15_000L, 30_000L, 30_000L)
+
+        @Volatile
+        private var instance: DownloadRepository? = null
+
+        fun getInstance(context: Context): DownloadRepository =
+            instance ?: synchronized(this) {
+                instance ?: DownloadRepository(context.applicationContext).also { instance = it }
+            }
     }
 }

@@ -663,7 +663,15 @@ fun NavegadorBroApp(
                 )
             }
             AnimatedVisibility(showDownloads, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
-                DownloadsScreen(downloads, { showDownloads = false }, { downloadsRepo.enqueue(it) }, { downloadsRepo.pause(it) }, { downloadsRepo.resume(it) }, { downloadsRepo.openFile(ctx, it) }, { downloadsRepo.delete(it) })
+                DownloadsScreen(
+                    items = downloads,
+                    onBack = { showDownloads = false },
+                    onAddUrl = { downloadsRepo.enqueue(it) },
+                    onPause = { downloadsRepo.pause(it) },
+                    onResume = { downloadsRepo.resume(it) },
+                    onOpen = { downloadsRepo.openFile(ctx, it) },
+                    onDelete = { id, deleteFile -> downloadsRepo.delete(id, deleteFile) },
+                )
             }
             AnimatedVisibility(showHistory, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
                 HistoryScreen(
@@ -792,8 +800,13 @@ fun NavegadorBroApp(
             confirmButton = {
                 TextButton(onClick = {
                     showBurnConfirm = false
-                    com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
-                    Toast.makeText(ctx, BroI18n.tr("Sesión quemada · Sin rastros", "Session burned · No traces"), Toast.LENGTH_SHORT).show()
+                    val allClean = com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
+                    Toast.makeText(
+                        ctx,
+                        if (allClean) BroI18n.tr("Sesión quemada · Sin rastros", "Session burned · No traces", "Session brûlée · Aucune trace")
+                        else BroI18n.tr("Sesión quemada (algunos datos no pudieron limpiarse)", "Session burned (some data could not be cleared)", "Session brûlée (certaines données n'ont pas pu être effacées)"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }) { Text(BroI18n.tr("Quemar", "Burn", "Brûler"), color = androidx.compose.ui.graphics.Color(0xFFF97316)) }
             },
             dismissButton = { TextButton(onClick = { showBurnConfirm = false }) { Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },

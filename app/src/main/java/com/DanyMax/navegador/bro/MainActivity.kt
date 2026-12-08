@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
         )
         bookmarksRepo = BookmarksRepository(this)
         weatherService = WeatherService(this)
-        downloadsRepo = DownloadRepository(this)
+        downloadsRepo = DownloadRepository.getInstance(this)
         handleIncomingIntent(intent)
 
         setContent {

@@ -28,7 +28,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.DanyMax.navegador.bro.R
@@ -57,24 +59,40 @@ fun HomeScreen(
     onLongPressBookmark: (BroBookmark, androidx.compose.ui.unit.IntOffset) -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val density = LocalDensity.current
+    val swipeUpDistPx = with(density) { 44.dp.toPx() }
+    val swipeUpFlickDistPx = with(density) { 18.dp.toPx() }
+    val swipeUpFlickVelPx = with(density) { 450.dp.toPx() }
+    val swipeRightDistPx = with(density) { 52.dp.toPx() }
+    val swipeRightFlickDistPx = with(density) { 20.dp.toPx() }
+    val swipeRightFlickVelPx = with(density) { 450.dp.toPx() }
     val dockShape = RoundedCornerShape(BroDimens.CardRadius)
     val hasCustomWp = customWallpaperFile != null && customWallpaperFile.exists()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
+            .pointerInput(swipeUpDistPx, swipeRightDistPx) {
                 var totalX = 0f
                 var totalY = 0f
+                val velocityTracker = VelocityTracker()
                 detectDragGestures(
-                    onDragStart = { totalX = 0f; totalY = 0f },
-                    onDrag = { _, drag ->
+                    onDragStart = {
+                        totalX = 0f
+                        totalY = 0f
+                        velocityTracker.resetTracking()
+                    },
+                    onDrag = { change, drag ->
                         totalX += drag.x
                         totalY += drag.y
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
                     },
                     onDragEnd = {
-                        if (abs(totalY) > abs(totalX) && totalY < -90f) {
+                        val vel = velocityTracker.calculateVelocity()
+                        val isVertical = abs(totalY) > abs(totalX)
+                        val isHorizontal = abs(totalX) > abs(totalY)
+                        if (isVertical && (totalY < -swipeUpDistPx || (totalY < -swipeUpFlickDistPx && vel.y < -swipeUpFlickVelPx))) {
                             onOpenBookmarksDrawer()
-                        } else if (abs(totalX) > abs(totalY) && totalX > 90f) {
+                        } else if (isHorizontal && (totalX > swipeRightDistPx || (totalX > swipeRightFlickDistPx && vel.x > swipeRightFlickVelPx))) {
                             onOpenSideMenu()
                         }
                     },
@@ -127,19 +145,28 @@ fun HomeScreen(
                     .clip(dockShape)
                     .background(if (incognitoMode) Color(0xCC1E1036) else BroColors.DockGlass)
                     .border(1.2.dp, if (incognitoMode) Color(0xBB9333EA) else BroColors.DockBorder, dockShape)
-                    .pointerInput(Unit) {
+                    .pointerInput(swipeUpDistPx, swipeRightDistPx) {
                         var dockX = 0f
                         var dockY = 0f
+                        val velocityTracker = VelocityTracker()
                         detectDragGestures(
-                            onDragStart = { dockX = 0f; dockY = 0f },
-                            onDrag = { _, drag ->
+                            onDragStart = {
+                                dockX = 0f
+                                dockY = 0f
+                                velocityTracker.resetTracking()
+                            },
+                            onDrag = { change, drag ->
                                 dockX += drag.x
                                 dockY += drag.y
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
                             },
                             onDragEnd = {
-                                if (abs(dockY) > abs(dockX) && dockY < -70f) {
+                                val vel = velocityTracker.calculateVelocity()
+                                val isVertical = abs(dockY) > abs(dockX)
+                                val isHorizontal = abs(dockX) > abs(dockY)
+                                if (isVertical && (dockY < -swipeUpDistPx || (dockY < -swipeUpFlickDistPx && vel.y < -swipeUpFlickVelPx))) {
                                     onOpenTabs()
-                                } else if (abs(dockX) > abs(dockY) && dockX > 90f) {
+                                } else if (isHorizontal && (dockX > swipeRightDistPx || (dockX > swipeRightFlickDistPx && vel.x > swipeRightFlickVelPx))) {
                                     onOpenSideMenu()
                                 }
                             },

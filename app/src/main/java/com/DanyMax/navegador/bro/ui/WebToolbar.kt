@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.DanyMax.navegador.bro.theme.BroColors
 
@@ -42,6 +44,10 @@ fun WebToolbar(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
+    val density = LocalDensity.current
+    val swipeUpDistPx = with(density) { 44.dp.toPx() }
+    val swipeUpFlickDistPx = with(density) { 18.dp.toPx() }
+    val swipeUpFlickVelPx = with(density) { 450.dp.toPx() }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -57,12 +63,24 @@ fun WebToolbar(
                 .clip(shape)
                 .background(BroColors.DrawerSurface)
                 .border(1.dp, BroColors.DockBorder, shape)
-                .pointerInput(Unit) {
+                .pointerInput(swipeUpDistPx) {
                     var dragY = 0f
+                    val velocityTracker = VelocityTracker()
                     detectVerticalDragGestures(
-                        onDragStart = { dragY = 0f },
-                        onVerticalDrag = { _, dy -> dragY += dy },
-                        onDragEnd = { if (dragY < -50f) onOpenTabs() },
+                        onDragStart = {
+                            dragY = 0f
+                            velocityTracker.resetTracking()
+                        },
+                        onVerticalDrag = { change, dy ->
+                            dragY += dy
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        },
+                        onDragEnd = {
+                            val velY = velocityTracker.calculateVelocity().y
+                            if (dragY < -swipeUpDistPx || (dragY < -swipeUpFlickDistPx && velY < -swipeUpFlickVelPx)) {
+                                onOpenTabs()
+                            }
+                        },
                     )
                 }
                 .padding(horizontal = 6.dp),

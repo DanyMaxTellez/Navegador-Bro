@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,10 +48,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
 import com.DanyMax.navegador.bro.downloads.DownloadItem
 import com.DanyMax.navegador.bro.downloads.DownloadStatus
 import com.DanyMax.navegador.bro.downloads.formatBytes
 import com.DanyMax.navegador.bro.downloads.formatSpeed
+import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
 
 @Composable
@@ -60,9 +64,10 @@ fun DownloadsScreen(
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onOpen: (DownloadItem) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (String, Boolean) -> Unit,
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    var pendingDeleteItem by remember { mutableStateOf<DownloadItem?>(null) }
 
     Column(
         modifier = Modifier
@@ -79,7 +84,7 @@ fun DownloadsScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Descargas", "Downloads", "Téléchargements"), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+            Text(BroI18n.tr("Descargas", "Downloads", "Téléchargements"), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { showAddDialog = true }) {
                 Icon(Icons.Rounded.Add, contentDescription = "Add link", tint = BroColors.AccentBlue)
@@ -91,7 +96,7 @@ fun DownloadsScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                    text = BroI18n.tr(
                         "Sin descargas todavía · Pulsa + o descarga desde cualquier web",
                         "No downloads yet · Tap + or download from any website",
                         "Aucun téléchargement · Appuyez sur + ou téléchargez depuis le web",
@@ -114,11 +119,92 @@ fun DownloadsScreen(
                         onPause = { onPause(item.id) },
                         onResume = { onResume(item.id) },
                         onOpen = { onOpen(item) },
-                        onDelete = { onDelete(item.id) },
+                        onDelete = {
+                            if (item.status == DownloadStatus.COMPLETED && item.contentUri.isNotBlank()) {
+                                pendingDeleteItem = item
+                            } else {
+                                onDelete(item.id, false)
+                            }
+                        },
                     )
                 }
             }
         }
+    }
+
+    pendingDeleteItem?.let { target ->
+        var alsoDeleteFile by remember(target.id) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            containerColor = Color(0xFF141E30),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    BroI18n.tr("Eliminar descarga", "Delete download", "Supprimer le téléchargement"),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        target.fileName,
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { alsoDeleteFile = !alsoDeleteFile }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = alsoDeleteFile,
+                            onCheckedChange = { alsoDeleteFile = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = Color(0xFFEF4444),
+                                uncheckedColor = BroColors.TextMuted,
+                                checkmarkColor = Color.White,
+                            ),
+                        )
+                        Text(
+                            BroI18n.tr(
+                                "Eliminar también el archivo del almacenamiento",
+                                "Also delete file from device storage",
+                                "Supprimer aussi le fichier du stockage",
+                            ),
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 13.sp,
+                            lineHeight = 17.sp,
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = target.id
+                    val deleteFromStorage = alsoDeleteFile
+                    pendingDeleteItem = null
+                    onDelete(id, deleteFromStorage)
+                }) {
+                    Text(
+                        BroI18n.tr("Eliminar", "Delete", "Supprimer"),
+                        color = Color(0xFFEF4444),
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+        )
     }
 
     if (showAddDialog) {
@@ -132,12 +218,12 @@ fun DownloadsScreen(
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
             shape = RoundedCornerShape(20.dp),
-            title = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Nueva descarga multi-hilo", "New multi-thread download", "Nouveau téléchargement rapide"), fontWeight = FontWeight.Bold) },
+            title = { Text(BroI18n.tr("Nueva descarga multi-hilo", "New multi-thread download", "Nouveau téléchargement rapide"), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = urlText,
                     onValueChange = { urlText = it },
-                    label = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Enlace directo (HTTP/HTTPS)", "Direct link (HTTP/HTTPS)", "Lien direct (HTTP/HTTPS)")) },
+                    label = { Text(BroI18n.tr("Enlace directo (HTTP/HTTPS)", "Direct link (HTTP/HTTPS)", "Lien direct (HTTP/HTTPS)")) },
                     singleLine = true,
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -150,7 +236,7 @@ fun DownloadsScreen(
                     ),
                 )
             },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted) } },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted) } },
             confirmButton = {
                 TextButton(
                     enabled = isValidUrl,
@@ -160,7 +246,7 @@ fun DownloadsScreen(
                     },
                 ) {
                     Text(
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("Descargar", "Download", "Télécharger"),
+                        BroI18n.tr("Descargar", "Download", "Télécharger"),
                         color = if (isValidUrl) Color(0xFF38BDF8) else BroColors.TextMuted,
                         fontWeight = FontWeight.Bold,
                     )
@@ -186,11 +272,11 @@ private fun DownloadCard(
         else -> Color(0xFF22D3EE)
     }
     val statusText = when (item.status) {
-        DownloadStatus.DOWNLOADING -> "${item.segments.size.coerceAtLeast(1)} ${com.DanyMax.navegador.bro.i18n.BroI18n.tr("hilos", "threads", "flux")} · ${formatSpeed(item.speedBps)}"
-        DownloadStatus.QUEUED -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("En cola...", "Queued...", "En attente...")
-        DownloadStatus.PAUSED -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("En pausa", "Paused", "En pause")
-        DownloadStatus.COMPLETED -> com.DanyMax.navegador.bro.i18n.BroI18n.tr("Completado", "Completed", "Terminé")
-        DownloadStatus.FAILED -> item.error.ifBlank { com.DanyMax.navegador.bro.i18n.BroI18n.tr("Error", "Error", "Erreur") }
+        DownloadStatus.DOWNLOADING -> "${item.segments.size.coerceAtLeast(1)} ${BroI18n.tr("hilos", "threads", "flux")} · ${formatSpeed(item.speedBps)}"
+        DownloadStatus.QUEUED -> item.error.ifBlank { BroI18n.tr("En cola...", "Queued...", "En attente...") }
+        DownloadStatus.PAUSED -> BroI18n.tr("En pausa", "Paused", "En pause")
+        DownloadStatus.COMPLETED -> BroI18n.tr("Completado", "Completed", "Terminé")
+        DownloadStatus.FAILED -> item.error.ifBlank { BroI18n.tr("Error", "Error", "Erreur") }
     }
 
     Column(

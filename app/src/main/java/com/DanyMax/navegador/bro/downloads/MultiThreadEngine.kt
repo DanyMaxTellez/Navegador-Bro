@@ -11,14 +11,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLongArray
 
@@ -26,6 +26,11 @@ import java.util.concurrent.atomic.AtomicLongArray
 class MultiThreadEngine(private val context: Context) {
     private val tmpDir = File(context.filesDir, "bro_dl_tmp").apply { mkdirs() }
     private val hls = HlsDownloader()
+
+    companion object {
+        private const val IO_BUFFER_BYTES = 64 * 1024
+        private val SEGMENT_RETRY_DELAYS_MS = longArrayOf(1500L, 3000L)
+    }
 
     fun tempFileFor(id: String): File = File(tmpDir, "$id.part")
 
@@ -43,7 +48,7 @@ class MultiThreadEngine(private val context: Context) {
 
         // 0. HLS (.m3u8) stream path -> parallel segment download
         if (isHls(item)) {
-            item = item.copy(status = DownloadStatus.DOWNLOADING, error = "")
+            item = item.copy(status = DownloadStatus.DOWNLOADING, error = "", retryableFailure = false)
             onUpdate(item)
             item = hls.download(item, partFile, onUpdate)
             val finalName = if (item.fileName.endsWith(".m3u8", true)) item.fileName.dropLast(5) + ".mp4" else item.fileName
@@ -56,11 +61,13 @@ class MultiThreadEngine(private val context: Context) {
                 speedBps = 0L,
                 contentUri = savedUri,
                 error = "",
+                retryableFailure = false,
+                autoResume = false,
             )
         }
 
         // 1. Probe file size and Range support if not yet probed
-        if (item.totalBytes <= 0L || item.segments.isEmpty()) {
+        if (item.totalBytes <= 0L || (item.resumable && item.segments.isEmpty())) {
             val probe = probeUrl(item)
             val count = if (probe.resumable && probe.totalBytes > 0L) smartThreads(probe.totalBytes, item.threads) else 1
             val segs = if (probe.resumable && probe.totalBytes > 0L) buildSegments(probe.totalBytes, count) else emptyList()
@@ -70,20 +77,33 @@ class MultiThreadEngine(private val context: Context) {
                 segments = segs,
                 status = DownloadStatus.DOWNLOADING,
                 error = "",
+                retryableFailure = false,
             )
             onUpdate(item)
         } else {
-            item = item.copy(status = DownloadStatus.DOWNLOADING, error = "")
+            item = item.copy(status = DownloadStatus.DOWNLOADING, error = "", retryableFailure = false)
             onUpdate(item)
         }
 
-        // 2. Download either multi-threaded (Range) or single stream
+        // 2. Download either multi-threaded (Range) or single stream (with automatic fallback if server ignores Range)
         if (item.resumable && item.segments.isNotEmpty() && item.totalBytes > 0L) {
-            item = downloadMultiSegment(item, partFile, onUpdate)
+            item = try {
+                downloadMultiSegment(item, partFile, onUpdate)
+            } catch (_: RangeNotSupportedException) {
+                partFile.delete()
+                val fallback = item.copy(resumable = false, segments = emptyList(), downloadedBytes = 0L, speedBps = 0L)
+                onUpdate(fallback)
+                downloadSingleStream(fallback, partFile, onUpdate)
+            }
         } else {
             item = downloadSingleStream(item, partFile, onUpdate)
         }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
+
+        // 2.5. Final integrity verification before publishing to MediaStore
+        if (item.totalBytes > 0L && (item.downloadedBytes != item.totalBytes || partFile.length() != item.totalBytes)) {
+            throw IOException("Descarga incompleta (${item.downloadedBytes}/${item.totalBytes} bytes)")
+        }
 
         // 3. Publish finished file into Downloads via MediaStore (API 29+) or FileProvider (API 26-28)
         val savedUri = publishToDownloads(partFile, item.fileName, item.mimeType)
@@ -95,6 +115,8 @@ class MultiThreadEngine(private val context: Context) {
             contentUri = savedUri,
             cookie = "",
             error = "",
+            retryableFailure = false,
+            autoResume = false,
         )
     }
 
@@ -143,30 +165,52 @@ class MultiThreadEngine(private val context: Context) {
             val ch = channel
             item.segments.mapIndexed { idx, seg ->
                 async(Dispatchers.IO) {
-                    if (seg.isComplete) return@async
-                    val startFrom = seg.startByte + seg.downloadedBytes
-                    openResp(item, "bytes=$startFrom-${seg.endByte}").use { resp ->
-                        val ok200 = resp.code == 200 && item.segments.size == 1 && startFrom == 0L
-                        if (resp.code != 206 && !ok200) throw IllegalStateException("HTTP ${resp.code}")
-                        val buf = ByteArray(32 * 1024)
-                        var written = seg.downloadedBytes
-                        resp.body?.byteStream()?.use { input ->
-                            while (isActive && written < seg.length) {
-                                val remaining = (seg.length - written).coerceAtMost(buf.size.toLong()).toInt()
-                                val n = input.read(buf, 0, remaining)
-                                if (n < 0) break
-                                val pos = seg.startByte + written
-                                val bb = ByteBuffer.wrap(buf, 0, n)
-                                var offset = 0
-                                while (bb.hasRemaining()) {
-                                    offset += ch.write(bb, pos + offset)
+                    var written = seg.downloadedBytes
+                    if (written >= seg.length) return@async
+                    val buf = ByteArray(IO_BUFFER_BYTES)
+                    var attempt = 0
+                    while (isActive && written < seg.length) {
+                        try {
+                            val startFrom = seg.startByte + written
+                            openResp(item, "bytes=$startFrom-${seg.endByte}").use { resp ->
+                                val ok200 = resp.code == 200 && item.segments.size == 1 && startFrom == 0L
+                                if (resp.code == 200 && item.segments.size > 1) {
+                                    throw RangeNotSupportedException()
                                 }
-                                written += n
-                                progressArr.set(idx, written)
-                                maybeEmit()
+                                if (resp.code != 206 && !ok200) throw HttpStatusException(resp.code)
+                                resp.body?.byteStream()?.use { input ->
+                                    while (isActive && written < seg.length) {
+                                        val remaining = (seg.length - written).coerceAtMost(buf.size.toLong()).toInt()
+                                        val n = input.read(buf, 0, remaining)
+                                        if (n < 0) break
+                                        val pos = seg.startByte + written
+                                        val bb = ByteBuffer.wrap(buf, 0, n)
+                                        var offset = 0
+                                        while (bb.hasRemaining()) {
+                                            offset += ch.write(bb, pos + offset)
+                                        }
+                                        written += n
+                                        progressArr.set(idx, written)
+                                        maybeEmit()
+                                    }
+                                }
+                                coroutineContext.ensureActive()
+                            }
+                            if (written < seg.length) {
+                                throw IOException("Segmento incompleto ($written/${seg.length})")
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: RangeNotSupportedException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (attempt < SEGMENT_RETRY_DELAYS_MS.size && isTransientDownloadError(e)) {
+                                delay(SEGMENT_RETRY_DELAYS_MS[attempt])
+                                attempt++
+                            } else {
+                                throw e
                             }
                         }
-                        coroutineContext.ensureActive()
                     }
                 }
             }.awaitAll()
@@ -189,11 +233,12 @@ class MultiThreadEngine(private val context: Context) {
         onUpdate: (DownloadItem) -> Unit,
     ): DownloadItem = withContext(Dispatchers.IO) {
         openResp(item, null).use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw HttpStatusException(resp.code)
+            val expectedTotal = item.totalBytes.takeIf { it > 0L } ?: (resp.body?.contentLength() ?: -1L)
             var done = 0L
             var lastMs = System.currentTimeMillis()
             var lastBytes = 0L
-            val buf = ByteArray(32 * 1024)
+            val buf = ByteArray(IO_BUFFER_BYTES)
             resp.body?.byteStream()?.use { input ->
                 partFile.outputStream().use { out ->
                     while (isActive) {
@@ -205,13 +250,16 @@ class MultiThreadEngine(private val context: Context) {
                         if (now - lastMs >= 350L) {
                             val speed = ((done - lastBytes) * 1000L / (now - lastMs).coerceAtLeast(1L)).coerceAtLeast(0L)
                             lastMs = now; lastBytes = done
-                            onUpdate(item.copy(downloadedBytes = done, speedBps = speed, status = DownloadStatus.DOWNLOADING))
+                            onUpdate(item.copy(totalBytes = expectedTotal, downloadedBytes = done, speedBps = speed, status = DownloadStatus.DOWNLOADING))
                         }
                     }
                 }
             }
             coroutineContext.ensureActive()
-            item.copy(downloadedBytes = done)
+            if (expectedTotal > 0L && done < expectedTotal) {
+                throw IOException("Descarga incompleta ($done/$expectedTotal bytes)")
+            }
+            item.copy(totalBytes = expectedTotal, downloadedBytes = done)
         }
     }
 

@@ -2,8 +2,26 @@ package com.DanyMax.navegador.bro.downloads
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 
 enum class DownloadStatus { QUEUED, DOWNLOADING, PAUSED, COMPLETED, FAILED }
+
+class HttpStatusException(val code: Int, message: String = "HTTP $code") : IOException(message)
+class RangeNotSupportedException : IOException("Range not supported")
+
+fun isTransientDownloadError(t: Throwable): Boolean {
+    if (t is HttpStatusException) {
+        return t.code == 408 || t.code == 429 || t.code in 500..599
+    }
+    if (t is RangeNotSupportedException) return false
+    if (t is IOException) return true
+    val msg = t.message.orEmpty()
+    if (msg.startsWith("HTTP ")) {
+        val code = msg.removePrefix("HTTP ").trim().toIntOrNull()
+        if (code != null) return code == 408 || code == 429 || code in 500..599
+    }
+    return false
+}
 
 data class SegmentState(
     val index: Int,
@@ -43,6 +61,8 @@ data class DownloadItem(
     val segments: List<SegmentState> = emptyList(),
     val contentUri: String = "",
     val error: String = "",
+    val retryableFailure: Boolean = false,
+    val autoResume: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 ) {
     val progress: Float
@@ -54,7 +74,7 @@ data class DownloadItem(
         put("hdrs", JSONObject(extraHeaders))
         put("total", totalBytes); put("done", downloadedBytes); put("threads", threads)
         put("resumable", resumable); put("status", status.name); put("uri", contentUri)
-        put("err", error); put("at", createdAt)
+        put("err", error); put("retryable", retryableFailure); put("at", createdAt)
         val arr = JSONArray()
         segments.forEach { arr.put(it.toJson()) }
         put("segs", arr)
@@ -72,7 +92,8 @@ data class DownloadItem(
                 }
             }
             val rawStatus = try { DownloadStatus.valueOf(j.optString("status", "PAUSED")) } catch (_: Exception) { DownloadStatus.PAUSED }
-            val restoredStatus = if (rawStatus == DownloadStatus.DOWNLOADING || rawStatus == DownloadStatus.QUEUED) DownloadStatus.PAUSED else rawStatus
+            val wasActive = rawStatus == DownloadStatus.DOWNLOADING || rawStatus == DownloadStatus.QUEUED
+            val restoredStatus = if (wasActive) DownloadStatus.PAUSED else rawStatus
             return DownloadItem(
                 id = j.optString("id"),
                 url = j.optString("url"),
@@ -91,6 +112,8 @@ data class DownloadItem(
                 segments = segs,
                 contentUri = j.optString("uri"),
                 error = j.optString("err"),
+                retryableFailure = j.optBoolean("retryable", false),
+                autoResume = wasActive,
                 createdAt = j.optLong("at", System.currentTimeMillis()),
             )
         }

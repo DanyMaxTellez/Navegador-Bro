@@ -1,6 +1,7 @@
 package com.DanyMax.navegador.bro.browser
 
 import android.content.Context
+import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebViewDatabase
@@ -12,13 +13,16 @@ import com.DanyMax.navegador.bro.data.HistoryRepository
  * so nothing from untrusted websites remains on the device.
  */
 object SessionBurner {
+    private const val TAG = "SessionBurner"
+
     @OptIn(coil.annotation.ExperimentalCoilApi::class)
-    fun burnAll(context: Context, controller: BrowserController, historyRepo: HistoryRepository) {
+    fun burnAll(context: Context, controller: BrowserController, historyRepo: HistoryRepository): Boolean {
+        var allClean = true
         // Clear active WebView caches before destroying tabs
         controller.tabs.forEach { tab ->
-            try { tab.webView?.clearCache(true) } catch (_: Exception) {}
-            try { tab.webView?.clearFormData() } catch (_: Exception) {}
-            try { tab.webView?.clearHistory() } catch (_: Exception) {}
+            try { tab.webView?.clearCache(true) } catch (e: Exception) { Log.w(TAG, "clearCache failed", e); allClean = false }
+            try { tab.webView?.clearFormData() } catch (e: Exception) { Log.w(TAG, "clearFormData failed", e); allClean = false }
+            try { tab.webView?.clearHistory() } catch (e: Exception) { Log.w(TAG, "clearHistory failed", e); allClean = false }
         }
         controller.closeAllTabs()
 
@@ -26,15 +30,27 @@ object SessionBurner {
             val cm = CookieManager.getInstance()
             cm.removeAllCookies(null)
             cm.flush()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "CookieManager wipe failed", e)
+            allClean = false
+        }
 
-        try { WebStorage.getInstance().deleteAllData() } catch (_: Exception) {}
+        try {
+            WebStorage.getInstance().deleteAllData()
+        } catch (e: Exception) {
+            Log.w(TAG, "WebStorage wipe failed", e)
+            allClean = false
+        }
+
         try {
             val db = WebViewDatabase.getInstance(context)
             db.clearHttpAuthUsernamePassword()
             @Suppress("DEPRECATION")
             db.clearFormData()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.w(TAG, "WebViewDatabase wipe failed", e)
+            allClean = false
+        }
 
         historyRepo.clearAll()
         HlsManifestCache.clear()
@@ -46,7 +62,17 @@ object SessionBurner {
             val loader = coil.Coil.imageLoader(context)
             loader.memoryCache?.clear()
             loader.diskCache?.clear()
+        }.onFailure {
+            Log.w(TAG, "Coil cache wipe failed", it)
+            allClean = false
         }
-        runCatching { java.io.File(context.cacheDir, "camera_uploads").deleteRecursively() }
+        runCatching {
+            val dir = java.io.File(context.cacheDir, "camera_uploads")
+            if (dir.exists() && !dir.deleteRecursively()) allClean = false
+        }.onFailure {
+            Log.w(TAG, "camera_uploads wipe failed", it)
+            allClean = false
+        }
+        return allClean
     }
 }
