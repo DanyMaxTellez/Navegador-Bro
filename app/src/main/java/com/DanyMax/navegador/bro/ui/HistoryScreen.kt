@@ -1,0 +1,185 @@
+package com.DanyMax.navegador.bro.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import com.DanyMax.navegador.bro.data.HistoryEntry
+import com.DanyMax.navegador.bro.theme.BroColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun HistoryScreen(
+    entries: List<HistoryEntry>,
+    onBack: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    onDeleteEntry: (String) -> Unit,
+    onClearAll: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(entries, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) entries
+        else entries.filter { it.title.lowercase().contains(q) || it.url.lowercase().contains(q) }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BroColors.BgDark)
+            .consumeClicks()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Historial", "History", "Historique"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.weight(1f))
+            if (entries.isNotEmpty()) {
+                IconButton(onClick = onClearAll) {
+                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear history", tint = Color(0xFFF87171))
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .height(44.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(BroColors.DrawerSurface)
+                .border(1.dp, BroColors.DockBorder, RoundedCornerShape(22.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = BroColors.TextMuted, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar en el historial...", "Search history...", "Rechercher dans l'historique..."), color = BroColors.TextMuted, fontSize = 14.sp)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { query = "" }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = BroColors.TextMuted, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+        if (filtered.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(
+                    if (entries.isEmpty()) "Aún no hay páginas en el historial" else "Sin resultados",
+                    color = BroColors.TextMuted,
+                    fontSize = 14.sp,
+                )
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(filtered, key = { it.url }) { entry ->
+                    HistoryRow(
+                        entry = entry,
+                        onOpen = { onOpenUrl(entry.url) },
+                        onDelete = { onDeleteEntry(entry.url) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryRow(entry: HistoryEntry, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val timeLabel = remember(entry.timestampMs) {
+        SimpleDateFormat("dd MMM · HH:mm", Locale.getDefault()).format(Date(entry.timestampMs))
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(BroColors.SurfaceDark)
+            .border(1.dp, BroColors.DockBorder, shape)
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(BroColors.DrawerSurface),
+            contentAlignment = Alignment.Center,
+        ) {
+            SubcomposeAsyncImage(
+                model = entry.faviconUrl,
+                contentDescription = entry.title,
+                modifier = Modifier.size(22.dp),
+                error = { Icon(Icons.Rounded.Language, null, tint = BroColors.TextMuted, modifier = Modifier.size(20.dp)) },
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(entry.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${entry.host} · $timeLabel", color = BroColors.TextMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+            Icon(Icons.Rounded.Close, contentDescription = "Eliminar", tint = BroColors.TextMuted, modifier = Modifier.size(18.dp))
+        }
+    }
+}

@@ -1,0 +1,55 @@
+package com.DanyMax.navegador.bro.browser
+
+import android.net.Uri
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Upgrades http:// navigations to https:// when HTTPS-Only mode is enabled,
+ * skipping local network addresses, whitelisted sites, and temporary user exceptions.
+ */
+object HttpsOnlyGuard {
+    @Volatile
+    var enabled: Boolean = false
+
+    private val allowedHttpHosts = ConcurrentHashMap.newKeySet<String>()
+    private val upgradedUrls = ConcurrentHashMap.newKeySet<String>()
+
+    fun upgradeIfNeeded(url: String): String {
+        if (!enabled || !url.startsWith("http://", ignoreCase = true)) return url
+        val host = extractHost(url)
+        if (host.isEmpty() || isLocalHost(host) || host in allowedHttpHosts || AdBlocker.isWhitelisted(url)) {
+            return url
+        }
+        val upgraded = "https://" + url.substring(7)
+        upgradedUrls.add(upgraded)
+        return upgraded
+    }
+
+    fun wasUpgraded(url: String): Boolean = url in upgradedUrls
+
+    fun toHttpFallback(httpsUrl: String): String =
+        if (httpsUrl.startsWith("https://", ignoreCase = true)) "http://" + httpsUrl.substring(8) else httpsUrl
+
+    fun allowHostForSession(url: String) {
+        val host = extractHost(url)
+        if (host.isNotEmpty()) allowedHttpHosts.add(host)
+    }
+
+    fun clearSessionExceptions() {
+        allowedHttpHosts.clear()
+        upgradedUrls.clear()
+    }
+
+    private fun extractHost(url: String): String = try {
+        Uri.parse(url).host.orEmpty().lowercase().removePrefix("www.")
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun isLocalHost(host: String): Boolean =
+        host == "localhost" ||
+            host.startsWith("127.") ||
+            host.startsWith("10.") ||
+            host.startsWith("192.168.") ||
+            host.endsWith(".local")
+}

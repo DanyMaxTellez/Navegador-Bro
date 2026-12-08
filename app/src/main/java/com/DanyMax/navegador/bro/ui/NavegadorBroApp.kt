@@ -1,0 +1,744 @@
+package com.DanyMax.navegador.bro.ui
+
+import android.app.Activity
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.DanyMax.navegador.bro.browser.BroWebViewHost
+import com.DanyMax.navegador.bro.browser.BrowserController
+import com.DanyMax.navegador.bro.data.BookmarksRepository
+import com.DanyMax.navegador.bro.data.BroBookmark
+import com.DanyMax.navegador.bro.data.HistoryRepository
+import com.DanyMax.navegador.bro.data.WeatherService
+import com.DanyMax.navegador.bro.downloads.DownloadRepository
+import com.DanyMax.navegador.bro.downloads.DownloadStatus
+import com.DanyMax.navegador.bro.theme.BroColors
+import kotlinx.coroutines.launch
+
+@Composable
+fun NavegadorBroApp(
+    controller: BrowserController,
+    bookmarksRepo: BookmarksRepository,
+    weatherService: WeatherService,
+    downloadsRepo: DownloadRepository,
+    isInPipMode: Boolean = false,
+    onFullscreenVideoChanged: (Boolean) -> Unit = {},
+    onVoiceSearch: () -> Unit,
+    onOpenLens: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val historyRepo = remember { HistoryRepository(ctx) }
+    val shieldRepo = remember { com.DanyMax.navegador.bro.data.ShieldRepository(ctx) }
+    val broAiRepo = remember { com.DanyMax.navegador.bro.ai.BroAiRepository(ctx) }
+    val allBookmarks by bookmarksRepo.items.collectAsState()
+    val downloads by downloadsRepo.items.collectAsState()
+    val historyEntries by historyRepo.entries.collectAsState()
+    val shieldConfig by shieldRepo.config.collectAsState()
+    val pinned = remember(allBookmarks) { allBookmarks.filter { it.pinned }.take(BookmarksRepository.MAX_PINNED) }
+    val activeDls = remember(downloads) { downloads.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED } }
+
+    var showBookmarks by remember { mutableStateOf(false) }
+    var showBroAi by remember { mutableStateOf(false) }
+    var broAiPageContext by remember { mutableStateOf<com.DanyMax.navegador.bro.ai.BroAiPageContext?>(null) }
+    var showTabs by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    var showMedia by remember { mutableStateOf(false) }
+    var showHistory by remember { mutableStateOf(false) }
+    var showShield by remember { mutableStateOf(false) }
+    var showShieldFilters by remember { mutableStateOf(false) }
+    var updatingFilters by remember { mutableStateOf(false) }
+    var showBackup by remember { mutableStateOf(false) }
+    var showPageMenu by remember { mutableStateOf(false) }
+    var showFindInPage by remember { mutableStateOf(false) }
+    var showBurnConfirm by remember { mutableStateOf(false) }
+    var pendingAutoDl by remember { mutableStateOf<List<String>?>(null) }
+    var blockedRedirectUrl by remember { mutableStateOf<String?>(null) }
+    var httpsFallbackUrl by remember { mutableStateOf<String?>(null) }
+    var customVideoView by remember { mutableStateOf<android.view.View?>(null) }
+    var customVideoCallback by remember { mutableStateOf<android.webkit.WebChromeClient.CustomViewCallback?>(null) }
+    var actionBookmark by remember { mutableStateOf<Pair<BroBookmark, androidx.compose.ui.unit.IntOffset>?>(null) }
+    var editingBookmark by remember { mutableStateOf<BroBookmark?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    var showWallpaperDialog by remember { mutableStateOf(false) }
+    var webHitTarget by remember { mutableStateOf<WebHitTarget?>(null) }
+    val wallpaperFile = remember { java.io.File(ctx.filesDir, "bro_custom_wallpaper.img") }
+    var wallpaperVersion by remember { mutableStateOf(if (wallpaperFile.exists()) 1 else 0) }
+
+    val openUrlOrBroAi: (String) -> Unit = { url ->
+        if (url == BroBookmark.BRO_AI_URL) {
+            broAiPageContext = null
+            showBroAi = true
+        } else {
+            controller.openUrl(url)
+        }
+    }
+
+    val pickWallpaperLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            try {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    wallpaperFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                wallpaperVersion++
+                Toast.makeText(ctx, "Fondo de pantalla actualizado", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(ctx, "No se pudo cargar la imagen", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val exportBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = com.DanyMax.navegador.bro.data.BackupManager.exportToUri(ctx, uri)
+            Toast.makeText(ctx, if (ok) "Copia de seguridad guardada" else "Error al guardar la copia", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importBackupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val ok = com.DanyMax.navegador.bro.data.BackupManager.importFromUri(ctx, uri, bookmarksRepo, historyRepo, shieldRepo)
+            Toast.makeText(ctx, if (ok) "Copia restaurada correctamente" else "Archivo de copia no válido", Toast.LENGTH_SHORT).show()
+        }
+    }
+    val importExternalBookmarksLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val res = com.DanyMax.navegador.bro.data.BookmarkImporter.importFromUri(ctx, uri, bookmarksRepo)
+            val msg = when {
+                res == null -> "No se pudo leer el archivo de marcadores"
+                res.added == 0 && res.skippedDuplicates == 0 -> "No se encontraron marcadores en el archivo"
+                res.skippedDuplicates > 0 -> "${res.added} marcadores importados · ${res.skippedDuplicates} duplicados omitidos"
+                else -> "${res.added} marcadores importados"
+            }
+            Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+    val exportBookmarksHtmlLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/html"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = com.DanyMax.navegador.bro.data.BookmarkImporter.exportToHtmlUri(ctx, uri, bookmarksRepo.items.value)
+            Toast.makeText(ctx, if (ok) "Marcadores exportados a HTML" else "Error al exportar marcadores", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val activeTab = controller.activeTab
+    val anyOverlay = showBroAi || showBookmarks || showTabs || showDownloads || showMedia || showHistory || showShield || showShieldFilters || showPageMenu
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        com.DanyMax.navegador.bro.browser.IncognitoProfileManager.cleanupOrphanedProfiles()
+    }
+
+    androidx.compose.runtime.LaunchedEffect(blockedRedirectUrl) {
+        if (blockedRedirectUrl != null) {
+            kotlinx.coroutines.delay(5000L)
+            blockedRedirectUrl = null
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(httpsFallbackUrl) {
+        if (httpsFallbackUrl != null) {
+            kotlinx.coroutines.delay(8000L)
+            httpsFallbackUrl = null
+        }
+    }
+
+    BackHandler(enabled = true) {
+        when {
+            customVideoView != null -> {
+                customVideoCallback?.onCustomViewHidden()
+                customVideoView = null
+                customVideoCallback = null
+                onFullscreenVideoChanged(false)
+            }
+            showBroAi -> showBroAi = false
+            showPageMenu -> showPageMenu = false
+            showFindInPage -> showFindInPage = false
+            showShieldFilters -> showShieldFilters = false
+            showShield -> showShield = false
+            showBookmarks -> showBookmarks = false
+            showTabs -> showTabs = false
+            showDownloads -> showDownloads = false
+            showMedia -> showMedia = false
+            showHistory -> showHistory = false
+            drawerState.isOpen -> scope.launch { drawerState.close() }
+            controller.handleBack() -> Unit
+            else -> (ctx as? Activity)?.finish()
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        // Keep gestures enabled when drawer is open so tapping outside ALWAYS closes the Feed even on web pages!
+        gesturesEnabled = (drawerState.isOpen || controller.isOnHome) && !anyOverlay,
+        drawerContent = {
+            SideMenuSheet(
+                tabCount = controller.tabs.size,
+                activeDownloads = activeDls,
+                onHome = { scope.launch { drawerState.close() }; controller.goHome() },
+                onBroAi = { scope.launch { drawerState.close() }; broAiPageContext = null; showBroAi = true },
+                onBookmarks = { scope.launch { drawerState.close() }; showBookmarks = true },
+                onTabs = { scope.launch { drawerState.close() }; showTabs = true },
+                onDownloads = { scope.launch { drawerState.close() }; showDownloads = true },
+                onHistory = { scope.launch { drawerState.close() }; showHistory = true },
+                onShield = { scope.launch { drawerState.close() }; showShield = true },
+                onWallpaper = { scope.launch { drawerState.close() }; showWallpaperDialog = true },
+                onBackup = { scope.launch { drawerState.close() }; showBackup = true },
+                onAbout = { scope.launch { drawerState.close() }; showAbout = true },
+            )
+        },
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (activeTab == null) {
+                HomeScreen(
+                    weatherService = weatherService,
+                    pinnedBookmarks = pinned,
+                    allBookmarks = allBookmarks,
+                    historyEntries = historyEntries,
+                    customWallpaperFile = if (wallpaperVersion > 0) wallpaperFile else null,
+                    wallpaperVersion = wallpaperVersion,
+                    incognitoMode = controller.incognitoMode,
+                    onSearchOrUrl = openUrlOrBroAi,
+                    onVoiceSearch = onVoiceSearch,
+                    onLens = onOpenLens,
+                    onOpenBookmarksDrawer = { showBookmarks = true },
+                    onOpenTabs = { showTabs = true },
+                    onOpenSideMenu = { scope.launch { drawerState.open() } },
+                    onLongPressBookmark = { bm, pos -> actionBookmark = bm to pos },
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    val bookmarked = bookmarksRepo.containsUrl(activeTab.url)
+                    if (!isInPipMode) {
+                        WebTopBar(
+                            currentUrl = activeTab.url,
+                            isBookmarked = bookmarked,
+                            isIncognito = activeTab.isIncognito,
+                            tabCount = controller.tabs.size,
+                            detectedMediaCount = activeTab.detectedMedia.size,
+                            bookmarks = allBookmarks,
+                            history = historyEntries,
+                            onSubmitUrl = { controller.openUrl(it) },
+                            onToggleBookmark = {
+                                if (bookmarked) {
+                                    bookmarksRepo.removeByUrl(activeTab.url)
+                                    Toast.makeText(ctx, "Eliminado de marcadores", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    bookmarksRepo.add(activeTab.title.ifBlank { activeTab.host.ifBlank { activeTab.url } }, activeTab.url)
+                                    Toast.makeText(ctx, "Guardado en marcadores", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onBurnSession = { showBurnConfirm = true },
+                            onOpenTabs = { showTabs = true },
+                            onOpenMedia = { showMedia = true },
+                            onReload = { controller.reload() },
+                        )
+                        if (showFindInPage) {
+                            FindInPageBar(webView = activeTab.webView, onClose = { showFindInPage = false })
+                        }
+                        if (activeTab.progress in 1..99) {
+                            LinearProgressIndicator(progress = { activeTab.progress / 100f }, color = BroColors.AccentBlue, modifier = Modifier.fillMaxWidth().height(2.5.dp))
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        BroWebViewHost(
+                            tab = activeTab,
+                            onDownloadRequest = { url, ua, disp, mime ->
+                                pendingAutoDl = listOf(url, ua, disp, mime)
+                            },
+                            onPageVisited = { u, t -> historyRepo.record(u, t) },
+                            onRedirectBlocked = { target -> blockedRedirectUrl = target },
+                            onHttpsFallback = { httpUrl -> httpsFallbackUrl = httpUrl },
+                            onCustomViewChanged = { view, cb ->
+                                customVideoView = view
+                                customVideoCallback = cb
+                                onFullscreenVideoChanged(view != null)
+                            },
+                            onLongPressTarget = { target -> webHitTarget = target },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (!isInPipMode) {
+                            blockedRedirectUrl?.let { blockedUrl ->
+                                val bHost = try { android.net.Uri.parse(blockedUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { blockedUrl }
+                                androidx.compose.foundation.layout.Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .background(BroColors.SurfaceDark, RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "Bloqueada: $bHost",
+                                        color = Color.White,
+                                        fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    TextButton(onClick = {
+                                        blockedRedirectUrl = null
+                                        controller.openUrl(blockedUrl)
+                                    }) { Text("Permitir", color = Color(0xFF22D3EE)) }
+                                }
+                            }
+                            httpsFallbackUrl?.let { httpUrl ->
+                                val hHost = try { android.net.Uri.parse(httpUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { httpUrl }
+                                androidx.compose.foundation.layout.Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .background(BroColors.SurfaceDark, RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "Sin HTTPS: $hHost",
+                                        color = Color.White,
+                                        fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    TextButton(onClick = {
+                                        httpsFallbackUrl = null
+                                        com.DanyMax.navegador.bro.browser.HttpsOnlyGuard.allowHostForSession(httpUrl)
+                                        controller.openUrl(httpUrl)
+                                    }) { Text("Abrir igual", color = Color(0xFFF59E0B)) }
+                                }
+                            }
+                        }
+                    }
+                    if (!isInPipMode) {
+                        WebToolbar(
+                            onOpenMenu = { scope.launch { drawerState.open() } },
+                            onBack = { controller.handleBack() },
+                            onHome = { showFindInPage = false; controller.goHome() },
+                            onForward = { controller.goForward() },
+                            onOpenPageMenu = { showPageMenu = true },
+                            onOpenTabs = { showTabs = true },
+                        )
+                    }
+                }
+            }
+
+            customVideoView?.let { videoView ->
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = {
+                        (videoView.parent as? android.view.ViewGroup)?.removeView(videoView)
+                        videoView
+                    },
+                    modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black),
+                )
+            }
+
+            if (showPageMenu && activeTab != null) {
+                WebPageMenuPopup(
+                    title = activeTab.title,
+                    host = activeTab.host.removePrefix("www."),
+                    faviconUrl = activeTab.faviconUrl,
+                    readerMode = activeTab.readerMode,
+                    desktopMode = activeTab.desktopMode,
+                    darkWebMode = activeTab.darkWebMode,
+                    onDismiss = { showPageMenu = false },
+                    onOpenWithBroAi = {
+                        scope.launch {
+                            broAiPageContext = com.DanyMax.navegador.bro.ai.BroPageExtractor.extract(
+                                activeTab.webView, activeTab.title, activeTab.url,
+                            )
+                            showBroAi = true
+                        }
+                    },
+                    onTranslate = {
+                        val wv = activeTab.webView
+                        if (wv != null) {
+                            Toast.makeText(ctx, "Traduciendo página...", Toast.LENGTH_SHORT).show()
+                            scope.launch {
+                                val count = com.DanyMax.navegador.bro.browser.PageTranslator.translatePage(wv, "es")
+                                Toast.makeText(
+                                    ctx,
+                                    if (count > 0) "Página traducida al español" else "No se pudo traducir esta página",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
+                    },
+                    onToggleReader = {
+                        activeTab.toggleReaderMode()
+                        Toast.makeText(
+                            ctx,
+                            if (activeTab.readerMode) "Modo lectura activado" else "Modo lectura desactivado",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    onFindInPage = { showFindInPage = true },
+                    onToggleDesktop = {
+                        activeTab.toggleDesktopMode()
+                        Toast.makeText(ctx, if (activeTab.desktopMode) "Versión de escritorio" else "Versión móvil", Toast.LENGTH_SHORT).show()
+                    },
+                    onToggleDarkWeb = {
+                        activeTab.toggleDarkWebMode()
+                        Toast.makeText(ctx, if (activeTab.darkWebMode) "Modo oscuro web activado" else "Modo oscuro web desactivado", Toast.LENGTH_SHORT).show()
+                    },
+                    onInstallApp = {
+                        scope.launch {
+                            com.DanyMax.navegador.bro.browser.WebAppShortcutHelper.pinWebsite(
+                                ctx, activeTab.url, activeTab.title, activeTab.faviconUrl,
+                            )
+                        }
+                    },
+                    onShare = {
+                        val cleanUrl = com.DanyMax.navegador.bro.browser.TrackingCleaner.cleanUrl(activeTab.url)
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_SUBJECT, activeTab.title)
+                            putExtra(android.content.Intent.EXTRA_TEXT, cleanUrl)
+                        }
+                        ctx.startActivity(android.content.Intent.createChooser(intent, "Compartir página"))
+                    },
+                    onCopyUrl = {
+                        val cleanUrl = com.DanyMax.navegador.bro.browser.TrackingCleaner.cleanUrl(activeTab.url)
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", cleanUrl))
+                        Toast.makeText(
+                            ctx,
+                            if (cleanUrl != activeTab.url) "Enlace limpio copiado" else "Enlace copiado",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                )
+            }
+
+            AnimatedVisibility(showBookmarks, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                BookmarksDrawerScreen(allBookmarks, openUrlOrBroAi, { showAddDialog = true }, { bm, pos -> actionBookmark = bm to pos }, { showBookmarks = false })
+            }
+            AnimatedVisibility(showBroAi, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                val broBridge = remember(bookmarksRepo, controller, historyRepo, shieldRepo, downloadsRepo) {
+                    com.DanyMax.navegador.bro.ai.BroBrowserBridge(
+                        bookmarksRepo = bookmarksRepo,
+                        controller = controller,
+                        historyRepo = historyRepo,
+                        shieldRepo = shieldRepo,
+                        downloadsRepo = downloadsRepo,
+                        onOpenUrlInBrowser = { url, incog ->
+                            showBroAi = false
+                            controller.openUrl(url, forceNewTab = true, incognito = incog)
+                        },
+                        onBurnSession = {
+                            com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
+                        },
+                    )
+                }
+                BroAiScreen(
+                    repo = broAiRepo,
+                    bridge = broBridge,
+                    pageContext = broAiPageContext,
+                    onClearPageContext = { broAiPageContext = null },
+                    onOpenUrl = { url -> showBroAi = false; controller.openUrl(url, forceNewTab = true) },
+                    onBack = { showBroAi = false },
+                )
+            }
+            AnimatedVisibility(showTabs, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                TabsSwitcherScreen(
+                    tabs = controller.tabs,
+                    activeIndex = controller.activeIndex,
+                    incognitoMode = controller.incognitoMode,
+                    onSelect = { controller.selectTab(it) },
+                    onCloseTab = { controller.closeTab(it) },
+                    onNewTab = { controller.goHome() },
+                    onToggleIncognito = {
+                        val enabled = controller.toggleIncognitoMode()
+                        val msg = if (enabled) "Modo incógnito activado" else "Modo normal · Pestañas incógnito eliminadas"
+                        Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+                    },
+                    onCloseAll = { controller.closeAllTabs() },
+                    onBack = { showTabs = false },
+                )
+            }
+            AnimatedVisibility(showDownloads, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                DownloadsScreen(downloads, { showDownloads = false }, { downloadsRepo.enqueue(it) }, { downloadsRepo.pause(it) }, { downloadsRepo.resume(it) }, { downloadsRepo.openFile(ctx, it) }, { downloadsRepo.delete(it) })
+            }
+            AnimatedVisibility(showHistory, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                HistoryScreen(
+                    entries = historyEntries,
+                    onBack = { showHistory = false },
+                    onOpenUrl = { showHistory = false; controller.openUrl(it) },
+                    onDeleteEntry = { historyRepo.remove(it) },
+                    onClearAll = { historyRepo.clearAll(); Toast.makeText(ctx, "Historial borrado", Toast.LENGTH_SHORT).show() },
+                )
+            }
+            AnimatedVisibility(showShield, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                ShieldScreen(
+                    config = shieldConfig,
+                    currentSiteHost = activeTab?.host?.removePrefix("www.").orEmpty(),
+                    onBack = { showShield = false },
+                    onToggleAdBlock = { shieldRepo.setAdBlockEnabled(it) },
+                    onToggleAntiRedirect = { shieldRepo.setAntiRedirectEnabled(it) },
+                    onToggleHttpsOnly = { shieldRepo.setHttpsOnlyEnabled(it) },
+                    onOpenFilters = { showShieldFilters = true },
+                    onAddWhitelist = { shieldRepo.addWhitelist(it); Toast.makeText(ctx, "Añadido a lista blanca", Toast.LENGTH_SHORT).show() },
+                    onRemoveWhitelist = { shieldRepo.removeWhitelist(it) },
+                )
+            }
+            AnimatedVisibility(showShieldFilters, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                ShieldFiltersSubScreen(
+                    lists = shieldConfig.lists,
+                    updating = updatingFilters,
+                    onBack = { showShieldFilters = false },
+                    onUpdateAll = {
+                        if (!updatingFilters) {
+                            updatingFilters = true
+                            scope.launch {
+                                val n = shieldRepo.updateAllEnabled()
+                                updatingFilters = false
+                                Toast.makeText(ctx, "Filtros actualizados ($n listas)", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    onToggleList = { shieldRepo.toggleList(it) },
+                    onAddCustomList = { name, url ->
+                        val id = shieldRepo.addCustomList(name, url)
+                        updatingFilters = true
+                        scope.launch {
+                            val ok = shieldRepo.updateSingle(id)
+                            updatingFilters = false
+                            Toast.makeText(ctx, if (ok) "Filtro descargado" else "No se pudo descargar el filtro", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onRemoveCustomList = { shieldRepo.removeCustomList(it) },
+                )
+            }
+            AnimatedVisibility(showMedia && activeTab != null, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+                activeTab?.let { tab ->
+                    MediaSnifferScreen(
+                        items = tab.detectedMedia,
+                        userAgent = tab.webView?.settings?.userAgentString.orEmpty(),
+                        onBack = { showMedia = false },
+                        onRescan = { tab.scanDomMedia() },
+                        onDownload = { m ->
+                            val ua = tab.webView?.settings?.userAgentString.orEmpty()
+                            val ref = m.referer.ifBlank { tab.url }
+                            downloadsRepo.enqueue(
+                                url = m.url,
+                                userAgent = ua,
+                                mimeType = m.mimeType,
+                                fileNameOverride = m.name,
+                                referer = ref,
+                                origin = m.origin,
+                                extraHeaders = m.extraHeaders,
+                            )
+                            Toast.makeText(ctx, "Descargando ${m.name}", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    actionBookmark?.let { (bm, anchor) ->
+        BookmarkActionsSheet(bm, anchor, { actionBookmark = null }, {
+            if (!bookmarksRepo.togglePin(bm.id)) Toast.makeText(ctx, "El dock ya tiene 5 accesos fijados", Toast.LENGTH_SHORT).show()
+        }, { editingBookmark = bm }, { bookmarksRepo.remove(bm.id) })
+    }
+    if (showAddDialog || editingBookmark != null) {
+        val cur = editingBookmark
+        BookmarkEditorDialog(cur, { showAddDialog = false; editingBookmark = null }) { title, url, category ->
+            if (cur == null) bookmarksRepo.add(title, url, category)
+            else bookmarksRepo.update(cur.copy(title = title.ifEmpty { cur.title }, url = url, category = category))
+        }
+    }
+    if (showBurnConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBurnConfirm = false },
+            containerColor = androidx.compose.ui.graphics.Color(0xFF141E30),
+            titleContentColor = androidx.compose.ui.graphics.Color.White,
+            textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            title = { Text("¿Quemar sesión?") },
+            text = { Text("Se cerrarán todas las pestañas y se borrarán cookies, caché, almacenamiento web e historial sin dejar rastros.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBurnConfirm = false
+                    com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
+                    Toast.makeText(ctx, "Sesión quemada · Sin rastros", Toast.LENGTH_SHORT).show()
+                }) { Text("Quemar", color = androidx.compose.ui.graphics.Color(0xFFF97316)) }
+            },
+            dismissButton = { TextButton(onClick = { showBurnConfirm = false }) { Text("Cancelar", color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },
+        )
+    }
+    pendingAutoDl?.let { dl ->
+        val (url, ua, disp, mime) = dl
+        val guessed = android.webkit.URLUtil.guessFileName(url, disp, mime)
+        val host = try { android.net.Uri.parse(url).host.orEmpty() } catch (_: Exception) { "" }
+        AlertDialog(
+            onDismissRequest = { pendingAutoDl = null },
+            containerColor = androidx.compose.ui.graphics.Color(0xFF141E30),
+            titleContentColor = androidx.compose.ui.graphics.Color.White,
+            textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            title = { Text("¿Permitir descarga?") },
+            text = { Text("Archivo: $guessed\nOrigen: $host") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAutoDl = null
+                    val item = downloadsRepo.enqueue(url, ua, disp, mime)
+                    Toast.makeText(ctx, "Descargando ${item.fileName} (multi-hilo)", Toast.LENGTH_SHORT).show()
+                }) { Text("Descargar", color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) }
+            },
+            dismissButton = { TextButton(onClick = { pendingAutoDl = null }) { Text("Bloquear", color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted) } },
+        )
+    }
+    if (showBackup) {
+        BackupDialog(
+            onDismiss = { showBackup = false },
+            onExport = {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+                exportBackupLauncher.launch("NavegadorBro_Backup_$stamp.json")
+            },
+            onImport = {
+                importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onImportExternalBookmarks = {
+                importExternalBookmarksLauncher.launch(arrayOf("text/html", "application/json", "*/*"))
+            },
+            onExportBookmarksHtml = {
+                val stamp = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+                exportBookmarksHtmlLauncher.launch("NavegadorBro_Marcadores_$stamp.html")
+            },
+        )
+    }
+    webHitTarget?.let { target ->
+        WebLinkContextMenu(
+            target = target,
+            onDismiss = { webHitTarget = null },
+            onOpenNewTab = { url -> controller.openUrl(url, forceNewTab = true) },
+            onOpenIncognito = { url -> controller.openUrl(url, forceNewTab = true, incognito = true) },
+            onCopyUrl = { url ->
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", url))
+                Toast.makeText(ctx, "Enlace copiado", Toast.LENGTH_SHORT).show()
+            },
+            onShareUrl = { url ->
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, url)
+                }
+                ctx.startActivity(android.content.Intent.createChooser(intent, "Compartir enlace"))
+            },
+            onDownloadImage = { imgUrl ->
+                val ua = activeTab?.webView?.settings?.userAgentString.orEmpty()
+                val item = downloadsRepo.enqueue(imgUrl, ua, "", "image/*")
+                Toast.makeText(ctx, "Descargando ${item.fileName}", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+    if (showWallpaperDialog) {
+        val hasCustom = wallpaperVersion > 0 && wallpaperFile.exists()
+        AlertDialog(
+            onDismissRequest = { showWallpaperDialog = false },
+            containerColor = androidx.compose.ui.graphics.Color(0xFF141E30),
+            titleContentColor = androidx.compose.ui.graphics.Color.White,
+            textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            title = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Fondo de pantalla", "Wallpaper", "Fond d'écran")) },
+            text = {
+                Text(
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Personaliza el escritorio de Navegador Bro eligiendo una imagen de tu galería o restaura el fondo oficial Familia Bro.",
+                        "Customize the Bro Browser home screen with any photo from your gallery or restore the official Familia Bro wallpaper.",
+                        "Personnalisez l'écran d'accueil avec une image de votre galerie ou restaurez le fond officiel Familia Bro.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showWallpaperDialog = false
+                    pickWallpaperLauncher.launch("image/*")
+                }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Elegir de galería", "Choose from gallery", "Choisir dans la galerie"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) }
+            },
+            dismissButton = {
+                if (hasCustom) {
+                    TextButton(onClick = {
+                        showWallpaperDialog = false
+                        wallpaperFile.delete()
+                        wallpaperVersion = 0
+                        Toast.makeText(ctx, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Fondo original restaurado", "Default wallpaper restored", "Fond par défaut restauré"), Toast.LENGTH_SHORT).show()
+                    }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Restaurar original", "Restore default", "Restaurer par défaut"), color = androidx.compose.ui.graphics.Color(0xFFF472B6)) }
+                } else {
+                    TextButton(onClick = { showWallpaperDialog = false }) {
+                        Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = com.DanyMax.navegador.bro.theme.BroColors.TextMuted)
+                    }
+                }
+            },
+        )
+    }
+    if (showAbout) {
+        AlertDialog(
+            onDismissRequest = { showAbout = false },
+            containerColor = androidx.compose.ui.graphics.Color(0xFF141E30),
+            titleContentColor = androidx.compose.ui.graphics.Color.White,
+            textContentColor = androidx.compose.ui.graphics.Color(0xFFCBD5E1),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+            title = { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Navegador Bro v2.0", "Bro Browser v2.0", "Navigateur Bro v2.0")) },
+            text = {
+                Text(
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Navegador Launcher ligero con Bro AI, descargas multi-hilo y Escudo Web.\nFamilia Bro · DanyMax.",
+                        "Lightweight Browser Launcher with Bro AI, multi-thread downloads & Web Shield.\nFamilia Bro · DanyMax.",
+                        "Navigateur Launcher léger avec Bro AI, téléchargements rapides et Bouclier Web.\nFamilia Bro · DanyMax.",
+                    ),
+                )
+            },
+            confirmButton = { TextButton(onClick = { showAbout = false }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cerrar", "Close", "Fermer"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) } },
+        )
+    }
+}

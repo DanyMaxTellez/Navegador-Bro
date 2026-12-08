@@ -1,0 +1,229 @@
+package com.DanyMax.navegador.bro.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import com.DanyMax.navegador.bro.browser.DetectedMedia
+import com.DanyMax.navegador.bro.browser.MediaKind
+import com.DanyMax.navegador.bro.theme.BroColors
+
+@Composable
+fun MediaSnifferScreen(
+    items: List<DetectedMedia>,
+    userAgent: String,
+    onBack: () -> Unit,
+    onRescan: () -> Unit,
+    onDownload: (DetectedMedia) -> Unit,
+) {
+    var filter by remember { mutableStateOf<MediaKind?>(null) }
+    var previewMedia by remember { mutableStateOf<DetectedMedia?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { onRescan() }
+    val filtered = remember(items, filter) {
+        if (filter == null) items else items.filter { it.kind == filter }
+    }
+    val videos = items.count { it.kind == MediaKind.VIDEO }
+    val images = items.count { it.kind == MediaKind.IMAGE }
+    val audios = items.count { it.kind == MediaKind.AUDIO }
+
+    Box(modifier = Modifier.fillMaxSize().consumeClicks()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(BroColors.BgDark)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Text("${com.DanyMax.navegador.bro.i18n.BroI18n.tr("Medios", "Media", "Médias")} (${items.size})", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onRescan) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan", tint = Color(0xFF22D3EE))
+                }
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val chips = listOf(
+                    null to "${com.DanyMax.navegador.bro.i18n.BroI18n.tr("Todos", "All", "Tous")} (${items.size})",
+                    MediaKind.VIDEO to "${com.DanyMax.navegador.bro.i18n.BroI18n.tr("Videos", "Videos", "Vidéos")} ($videos)",
+                    MediaKind.IMAGE to "Fotos ($images)",
+                    MediaKind.AUDIO to "Audio ($audios)",
+                )
+                items(chips) { (kind, label) ->
+                    FilterChip(
+                        selected = filter == kind,
+                        onClick = { filter = kind },
+                        label = { Text(label, fontSize = 12.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = BroColors.AccentBlue,
+                            selectedLabelColor = Color.White,
+                            containerColor = BroColors.DrawerSurface,
+                            labelColor = Color.White,
+                        ),
+                    )
+                }
+            }
+            if (filtered.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("No hay archivos en esta categoría", color = BroColors.TextMuted, fontSize = 14.sp)
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    items(filtered, key = { it.url }) { media ->
+                        MediaRowCard(
+                            media = media,
+                            onPreview = { previewMedia = media },
+                            onDownload = { onDownload(media) },
+                        )
+                    }
+                }
+            }
+        }
+
+        previewMedia?.let { selected ->
+            MediaPreviewOverlay(
+                media = selected,
+                userAgent = userAgent,
+                onDismiss = { previewMedia = null },
+                onDownload = { onDownload(selected) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaRowCard(media: DetectedMedia, onPreview: () -> Unit, onDownload: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    val accent = when (media.kind) {
+        MediaKind.VIDEO -> Color(0xFFA78BFA)
+        MediaKind.AUDIO -> Color(0xFFF472B6)
+        MediaKind.IMAGE -> Color(0xFF34D399)
+    }
+
+    var loadedQuality by remember(media.url) { mutableStateOf("") }
+    val displayQuality = media.quality.ifBlank { loadedQuality }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(BroColors.SurfaceDark)
+            .border(1.dp, BroColors.DockBorder, shape)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (media.kind == MediaKind.IMAGE) {
+                SubcomposeAsyncImage(
+                    model = media.url,
+                    contentDescription = media.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { state ->
+                        if (media.quality.isBlank()) {
+                            val d = state.result.drawable
+                            if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                                loadedQuality = "${d.intrinsicWidth}×${d.intrinsicHeight}"
+                            }
+                        }
+                    },
+                    error = { Icon(Icons.Rounded.Image, null, tint = accent) },
+                )
+            } else {
+                val icon = if (media.kind == MediaKind.VIDEO) Icons.Rounded.Movie else Icons.Rounded.Audiotrack
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(media.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (media.subtitle.isNotBlank()) {
+                Text(media.subtitle, color = BroColors.TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                MetaChip(media.extension, accent)
+                if (media.kind != MediaKind.AUDIO && displayQuality.isNotBlank()) {
+                    MetaChip(displayQuality, Color(0xFF22D3EE))
+                }
+            }
+        }
+        IconButton(onClick = onPreview, modifier = Modifier.size(38.dp)) {
+            Icon(Icons.Rounded.Visibility, contentDescription = "Vista previa", tint = Color(0xFFB7C5E3), modifier = Modifier.size(21.dp))
+        }
+        IconButton(onClick = onDownload, modifier = Modifier.size(38.dp)) {
+            Icon(Icons.Rounded.Download, contentDescription = "Descargar", tint = Color(0xFF22D3EE), modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+@Composable
+private fun MetaChip(text: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.18f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}

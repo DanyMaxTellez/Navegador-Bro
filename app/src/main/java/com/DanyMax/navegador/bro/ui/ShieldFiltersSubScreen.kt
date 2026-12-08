@@ -1,0 +1,190 @@
+package com.DanyMax.navegador.bro.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.DanyMax.navegador.bro.data.FilterListSource
+import com.DanyMax.navegador.bro.downloads.formatBytes
+import com.DanyMax.navegador.bro.theme.BroColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun ShieldFiltersSubScreen(
+    lists: List<FilterListSource>,
+    updating: Boolean,
+    onBack: () -> Unit,
+    onUpdateAll: () -> Unit,
+    onToggleList: (String) -> Unit,
+    onAddCustomList: (name: String, url: String) -> Unit,
+    onRemoveCustomList: (String) -> Unit,
+) {
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BroColors.BgDark)
+            .consumeClicks()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Text("Filtros de anuncios", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            if (updating) {
+                CircularProgressIndicator(color = Color(0xFF22D3EE), strokeWidth = 2.5.dp, modifier = Modifier.padding(10.dp).size(22.dp))
+            } else {
+                IconButton(onClick = onUpdateAll) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Actualizar filtros", tint = Color(0xFF22D3EE))
+                }
+            }
+            IconButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Rounded.Add, contentDescription = "Añadir filtro", tint = Color.White)
+            }
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            items(lists, key = { it.id }) { src ->
+                FilterListRow(
+                    src = src,
+                    onToggle = { onToggleList(src.id) },
+                    onRemove = if (src.custom) ({ onRemoveCustomList(src.id) }) else null,
+                )
+            }
+        }
+    }
+
+    if (showAddDialog) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedBorderColor = Color(0xFF38BDF8),
+            unfocusedBorderColor = BroColors.DockBorder,
+            focusedLabelColor = Color(0xFF38BDF8),
+            unfocusedLabelColor = BroColors.TextMuted,
+            cursorColor = Color(0xFF38BDF8),
+        )
+        AlertDialog(
+            onDismissRequest = { showAddDialog = false },
+            containerColor = Color(0xFF141E30),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            shape = RoundedCornerShape(20.dp),
+            title = { Text("Añadir lista de filtros", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nombre (ej. AdGuard)") }, singleLine = true, colors = fieldColors)
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("URL del archivo .txt") }, singleLine = true, colors = fieldColors)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (url.isNotBlank()) {
+                        onAddCustomList(name, url)
+                        showAddDialog = false
+                    }
+                }) { Text("Añadir y descargar", color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("Cancelar", color = BroColors.TextMuted) } },
+        )
+    }
+}
+
+@Composable
+private fun FilterListRow(src: FilterListSource, onToggle: () -> Unit, onRemove: (() -> Unit)?) {
+    val shape = RoundedCornerShape(16.dp)
+    val meta = remember(src.lastUpdatedMs, src.sizeBytes, src.ruleCount) {
+        if (src.lastUpdatedMs == 0L) "Sin descargar · Toca ↻ para actualizar"
+        else {
+            val d = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date(src.lastUpdatedMs))
+            "$d · ${formatBytes(src.sizeBytes)} · ${src.ruleCount} reglas"
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(BroColors.SurfaceDark)
+            .border(1.dp, BroColors.DockBorder, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFEF4444).copy(alpha = 0.2f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("ABP", color = Color(0xFFF87171), fontSize = 10.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(src.name, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(meta, color = BroColors.TextMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onRemove != null) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar", tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+            }
+        }
+        Switch(
+            checked = src.enabled,
+            onCheckedChange = { onToggle() },
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BroColors.AccentBlue),
+        )
+    }
+}

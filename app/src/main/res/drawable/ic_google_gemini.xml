@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Base full star to guarantee zero internal seams -->
+    <path
+        android:pathData="M 12,1.5 C 12,7.8 16.2,12 22.5,12 C 16.2,12 12,16.2 12,22.5 C 12,16.2 7.8,12 1.5,12 C 7.8,12 12,7.8 12,1.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="1.5"
+                android:startY="22.5"
+                android:endX="22.5"
+                android:endY="1.5"
+                android:startColor="#34A853"
+                android:endColor="#4285F4" />
+        </aapt:attr>
+    </path>
+
+    <!-- Top-Right: Red (#EA4335) to Blue (#4285F4) -->
+    <path
+        android:pathData="M 12,12 L 12,1.5 C 12,7.8 16.2,12 22.5,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="12"
+                android:startY="1.5"
+                android:endX="22.5"
+                android:endY="12"
+                android:startColor="#EA4335"
+                android:endColor="#4285F4" />
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom-Right: Blue (#4285F4) to Green (#34A853) -->
+    <path
+        android:pathData="M 12,12 L 22.5,12 C 16.2,12 12,16.2 12,22.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="22.5"
+                android:startY="12"
+                android:endX="12"
+                android:endY="22.5"
+                android:startColor="#4285F4"
+                android:endColor="#34A853" />
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom-Left: Green (#34A853) to Yellow (#FBBC04) -->
+    <path
+        android:pathData="M 12,12 L 12,22.5 C 12,16.2 7.8,12 1.5,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="12"
+                android:startY="22.5"
+                android:endX="1.5"
+                android:endY="12"
+                android:startColor="#34A853"
+                android:endColor="#FBBC04" />
+        </aapt:attr>
+    </path>
+
+    <!-- Top-Left: Yellow (#FBBC04) to Red (#EA4335) -->
+    <path
+        android:pathData="M 12,12 L 1.5,12 C 7.8,12 12,7.8 12,1.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="1.5"
+                android:startY="12"
+                android:endX="12"
+                android:endY="1.5"
+                android:startColor="#FBBC04"
+                android:endColor="#EA4335" />
+        </aapt:attr>
+    </path>
+
+</vector>

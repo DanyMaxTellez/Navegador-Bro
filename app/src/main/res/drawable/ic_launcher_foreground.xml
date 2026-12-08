@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Top-Left: Vibrant Red rounded square (inside 66dp safe zone [21..87]) -->
+    <path
+        android:fillColor="#EB403E"
+        android:pathData="M34,27 H44 A7,7 0 0,1 51,34 V44 A7,7 0 0,1 44,51 H34 A7,7 0 0,1 27,44 V34 A7,7 0 0,1 34,27 Z" />
+
+    <!-- Top-Right: Vibrant Blue rounded square -->
+    <path
+        android:fillColor="#3A86FF"
+        android:pathData="M64,27 H74 A7,7 0 0,1 81,34 V44 A7,7 0 0,1 74,51 H64 A7,7 0 0,1 57,44 V34 A7,7 0 0,1 64,27 Z" />
+
+    <!-- Bottom-Left: Vibrant Amber/Orange rounded square -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M34,57 H44 A7,7 0 0,1 51,64 V74 A7,7 0 0,1 44,81 H34 A7,7 0 0,1 27,74 V64 A7,7 0 0,1 34,57 Z" />
+
+    <!-- Bottom-Right: Vibrant Green web globe (center 69,69, radius 11.2) -->
+    <!-- Outer circle -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.2"
+        android:pathData="M69,57.8 A11.2,11.2 0 1,0 69,80.2 A11.2,11.2 0 1,0 69,57.8 Z" />
+    <!-- Vertical center meridian -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.0"
+        android:pathData="M69,57.8 V80.2" />
+    <!-- Inner meridian ellipse -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.0"
+        android:pathData="M69,57.8 A5.6,11.2 0 1,0 69,80.2 A5.6,11.2 0 1,0 69,57.8 Z" />
+    <!-- Horizontal equator -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.0"
+        android:pathData="M57.8,69 H80.2" />
+    <!-- Upper latitude arc -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="1.8"
+        android:pathData="M59.6,63.2 Q69,66.2 78.4,63.2" />
+    <!-- Lower latitude arc -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="1.8"
+        android:pathData="M59.6,74.8 Q69,71.8 78.4,74.8" />
+</vector>

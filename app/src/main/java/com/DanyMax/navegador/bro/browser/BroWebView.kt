@@ -1,0 +1,245 @@
+package com.DanyMax.navegador.bro.browser
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+
+/**
+ * Native Android WebView host for the active BrowserTab.
+ * Reuses the tab's WebView instance so switching tabs or visiting Home never reloads pages.
+ */
+@Composable
+fun BroWebViewHost(
+    tab: BrowserTab,
+    onDownloadRequest: (url: String, userAgent: String, contentDisposition: String, mimeType: String) -> Unit,
+    onPageVisited: (url: String, title: String) -> Unit = { _, _ -> },
+    onRedirectBlocked: (targetUrl: String) -> Unit = {},
+    onHttpsFallback: (httpUrl: String) -> Unit = {},
+    onCustomViewChanged: (view: android.view.View?, callback: WebChromeClient.CustomViewCallback?) -> Unit = { _, _ -> },
+    onLongPressTarget: (com.DanyMax.navegador.bro.ui.WebHitTarget) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    key(tab.id) {
+        AndroidView(
+            modifier = modifier.fillMaxSize(),
+            factory = { ctx ->
+                val wv = tab.webView ?: createConfiguredWebView(
+                    ctx, tab, onDownloadRequest, onPageVisited, onRedirectBlocked,
+                    onHttpsFallback, onCustomViewChanged, onLongPressTarget,
+                ).also {
+                    tab.webView = it
+                    if (tab.url.isNotBlank()) it.loadUrl(tab.url)
+                }
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv
+            },
+            update = { wv ->
+                if (tab.url.isNotBlank() && wv.url.isNullOrBlank()) {
+                    wv.loadUrl(tab.url)
+                }
+            },
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createConfiguredWebView(
+    context: Context,
+    tab: BrowserTab,
+    onDownloadRequest: (url: String, userAgent: String, contentDisposition: String, mimeType: String) -> Unit,
+    onPageVisited: (url: String, title: String) -> Unit,
+    onRedirectBlocked: (targetUrl: String) -> Unit,
+    onHttpsFallback: (httpUrl: String) -> Unit,
+    onCustomViewChanged: (view: android.view.View?, callback: WebChromeClient.CustomViewCallback?) -> Unit,
+    onLongPressTarget: (com.DanyMax.navegador.bro.ui.WebHitTarget) -> Unit,
+): WebView {
+    return WebView(context).apply {
+        if (tab.isIncognito) {
+            IncognitoProfileManager.attach(tab.id, this)
+        }
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
+        }
+        val cm = IncognitoProfileManager.cookieManagerFor(this, tab.isIncognito)
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(this, false)
+        addJavascriptInterface(MediaSnifferBridge(tab), SnifferJsHook.BRIDGE_NAME)
+        val hasDocStart = androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)
+        if (hasDocStart) {
+            androidx.webkit.WebViewCompat.addDocumentStartJavaScript(this, SnifferJsHook.SCRIPT, setOf("*"))
+        }
+
+        val ua = settings.userAgentString.orEmpty()
+        webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val targetUrl = request?.url?.toString().orEmpty()
+                val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                if (scheme != "http" && scheme != "https") return true
+                if (AdBlocker.shouldBlockNavigation(tab.url, targetUrl, request?.hasGesture() == true)) {
+                    post { onRedirectBlocked(targetUrl) }
+                    return true
+                }
+                val upgraded = HttpsOnlyGuard.upgradeIfNeeded(targetUrl)
+                if (upgraded != targetUrl) {
+                    view?.loadUrl(upgraded)
+                    return true
+                }
+                return false
+            }
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
+                val reqUrl = request?.url?.toString()
+                if (!reqUrl.isNullOrBlank()) {
+                    if (!request.isForMainFrame && AdBlocker.isBlocked(reqUrl, tab.url)) {
+                        return android.webkit.WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                    }
+                    val hdrs = request.requestHeaders ?: emptyMap()
+                    val accept = hdrs.entries.firstOrNull { it.key.equals("Accept", true) }?.value.orEmpty()
+                    if (!request.isForMainFrame && accept.contains("text/html", ignoreCase = true)) {
+                        tab.lastIframeUrl = reqUrl
+                    }
+                    val fallbackRef = tab.lastIframeUrl.ifBlank { tab.url }
+                    MediaDetector.inspectNetworkUrl(reqUrl, hdrs, fallbackRef, tab.title)?.let { detected ->
+                        tab.addOrUpdateMedia(detected)
+                        HlsProber.probeAsync(detected, ua, tab)
+                    }
+                }
+                return null
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                val failUrl = request?.url?.toString().orEmpty()
+                if (request?.isForMainFrame == true && HttpsOnlyGuard.wasUpgraded(failUrl)) {
+                    post { onHttpsFallback(HttpsOnlyGuard.toHttpFallback(failUrl)) }
+                }
+            }
+
+            override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler?, error: android.net.http.SslError?) {
+                handler?.cancel()
+                val failUrl = error?.url.orEmpty()
+                if (HttpsOnlyGuard.wasUpgraded(failUrl)) {
+                    post { onHttpsFallback(HttpsOnlyGuard.toHttpFallback(failUrl)) }
+                }
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                if (!url.isNullOrBlank() && url != tab.url) {
+                    tab.clearMedia()
+                    tab.url = url
+                }
+                tab.progress = 15
+                tab.canGoBack = view?.canGoBack() == true
+                tab.canGoForward = view?.canGoForward() == true
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                if (!url.isNullOrBlank()) tab.url = url
+                tab.title = view?.title.orEmpty()
+                tab.progress = 100
+                tab.canGoBack = view?.canGoBack() == true
+                tab.canGoForward = view?.canGoForward() == true
+                if (!url.isNullOrBlank() && !tab.isIncognito) onPageVisited(url, tab.title)
+                tab.applyPageModes(view)
+                CosmeticAndScriptlets.applyIfAllowed(view, tab.url)
+                tab.scanDomMedia()
+            }
+        }
+
+        webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                tab.progress = newProgress
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                if (!title.isNullOrBlank()) tab.title = title
+            }
+
+            override fun onShowCustomView(view: android.view.View?, callback: CustomViewCallback?) {
+                post { onCustomViewChanged(view, callback) }
+            }
+
+            override fun onHideCustomView() {
+                post { onCustomViewChanged(null, null) }
+            }
+
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest?) {
+                request?.deny()
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: android.webkit.GeolocationPermissions.Callback?,
+            ) {
+                callback?.invoke(origin, false, false)
+            }
+        }
+
+        setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            onDownloadRequest(url, userAgent.orEmpty(), contentDisposition.orEmpty(), mimeType.orEmpty())
+        }
+
+        setOnLongClickListener {
+            val hit = hitTestResult
+            when (hit.type) {
+                WebView.HitTestResult.SRC_ANCHOR_TYPE -> {
+                    val link = hit.extra?.takeIf { it.startsWith("http", ignoreCase = true) }
+                    if (link != null) {
+                        onLongPressTarget(com.DanyMax.navegador.bro.ui.WebHitTarget(linkUrl = link))
+                        true
+                    } else false
+                }
+                WebView.HitTestResult.IMAGE_TYPE -> {
+                    val img = hit.extra?.takeIf { it.startsWith("http", ignoreCase = true) }
+                    if (img != null) {
+                        onLongPressTarget(com.DanyMax.navegador.bro.ui.WebHitTarget(imageUrl = img))
+                        true
+                    } else false
+                }
+                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    val fallbackImg = hit.extra?.takeIf { it.startsWith("http", ignoreCase = true) }
+                    val handler = android.os.Handler(android.os.Looper.getMainLooper()) { m ->
+                        val link = m.data.getString("url")?.takeIf { it.startsWith("http", ignoreCase = true) }
+                        val src = m.data.getString("src")?.takeIf { it.startsWith("http", ignoreCase = true) } ?: fallbackImg
+                        if (link != null || src != null) {
+                            onLongPressTarget(com.DanyMax.navegador.bro.ui.WebHitTarget(linkUrl = link, imageUrl = src))
+                        }
+                        true
+                    }
+                    requestFocusNodeHref(android.os.Message.obtain(handler))
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+}

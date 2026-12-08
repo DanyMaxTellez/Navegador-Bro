@@ -1,0 +1,235 @@
+package com.DanyMax.navegador.bro.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.DanyMax.navegador.bro.data.BroBookmark
+import com.DanyMax.navegador.bro.data.kBroCategories
+import com.DanyMax.navegador.bro.theme.BroColors
+import kotlinx.coroutines.launch
+
+@Composable
+fun BookmarksDrawerScreen(
+    bookmarks: List<BroBookmark>,
+    onOpenUrl: (String) -> Unit,
+    onAddClick: () -> Unit,
+    onLongPress: (BroBookmark, androidx.compose.ui.unit.IntOffset) -> Unit,
+    onClose: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("Todos") }
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+
+    val showScrollTop by remember {
+        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 90 }
+    }
+
+    val dynamicCategories = remember(bookmarks) {
+        val present = bookmarks.map { it.category.trim() }.filter { it.isNotBlank() && it != "Todos" }.distinct()
+        val orderedDefaults = kBroCategories.drop(1).filter { it in present }
+        val custom = present.filterNot { it in kBroCategories }.sorted()
+        listOf("Todos") + orderedDefaults + custom
+    }
+    val activeCategory = if (category in dynamicCategories) category else "Todos"
+
+    val filtered = remember(bookmarks, query, activeCategory) {
+        val q = query.trim().lowercase()
+        val collator = java.text.Collator.getInstance(java.util.Locale.getDefault()).apply {
+            strength = java.text.Collator.PRIMARY
+        }
+        bookmarks
+            .filter { b ->
+                (activeCategory == "Todos" || b.category == activeCategory) &&
+                    (q.isEmpty() || b.title.lowercase().contains(q) || b.url.lowercase().contains(q))
+            }
+            .sortedWith { a, b -> collator.compare(a.title.trim(), b.title.trim()) }
+    }
+
+    val swipeDownToClose = remember(gridState, onClose) {
+        var overscroll = 0f
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val atTop = gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0
+                if (atTop && available.y > 0f && source == NestedScrollSource.UserInput) {
+                    overscroll += available.y
+                    if (overscroll > 130f) {
+                        overscroll = 0f
+                        onClose()
+                    }
+                } else if (consumed.y != 0f || available.y < 0f) {
+                    overscroll = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                overscroll = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BroColors.DrawerBg)
+            .consumeClicks()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding()
+            .nestedScroll(swipeDownToClose),
+    ) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(4),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 84.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                DrawerSearchHeader(query = query, onQueryChange = { query = it }, onAddClick = onAddClick, onClose = onClose)
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(dynamicCategories) { cat ->
+                        FilterChip(
+                            selected = cat == activeCategory,
+                            onClick = { category = cat },
+                            label = { Text(cat, fontSize = 12.5.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = BroColors.AccentBlue,
+                                selectedLabelColor = Color.White,
+                                containerColor = BroColors.DrawerSurface,
+                                labelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
+            }
+            items(filtered, key = { it.id }) { bm ->
+                BookmarkTile(
+                    bookmark = bm,
+                    showLabel = true,
+                    onTap = { onClose(); onOpenUrl(bm.url) },
+                    onLongPress = { pos -> onLongPress(bm, pos) },
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showScrollTop,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp),
+        ) {
+            val shape = RoundedCornerShape(16.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .shadow(10.dp, shape)
+                    .clip(shape)
+                    .background(Color(0xE6162137))
+                    .border(1.2.dp, BroColors.DockBorder, shape)
+                    .clickable { scope.launch { gridState.animateScrollToItem(0) } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Subir al inicio", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrawerSearchHeader(query: String, onQueryChange: (String) -> Unit, onAddClick: () -> Unit, onClose: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(44.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(BroColors.DrawerSurface)
+                .border(1.dp, BroColors.DockBorder, RoundedCornerShape(22.dp))
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = BroColors.TextMuted, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar marcadores...", "Search bookmarks...", "Rechercher des favoris..."), color = Color(0x88FFFFFF), fontSize = 14.sp)
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    cursorBrush = SolidColor(Color.White),
+                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(BroColors.AccentBlue).clickable(onClick = onAddClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = "Añadir marcador", tint = Color.White)
+        }
+    }
+}

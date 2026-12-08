@@ -1,0 +1,288 @@
+package com.DanyMax.navegador.bro.ui
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.DanyMax.navegador.bro.theme.BroColors
+
+@Composable
+fun WebTopBar(
+    currentUrl: String,
+    isBookmarked: Boolean,
+    isIncognito: Boolean = false,
+    tabCount: Int = 1,
+    detectedMediaCount: Int = 0,
+    bookmarks: List<com.DanyMax.navegador.bro.data.BroBookmark> = emptyList(),
+    history: List<com.DanyMax.navegador.bro.data.HistoryEntry> = emptyList(),
+    onSubmitUrl: (String) -> Unit,
+    onToggleBookmark: () -> Unit,
+    onBurnSession: () -> Unit,
+    onOpenTabs: () -> Unit = {},
+    onOpenMedia: () -> Unit = {},
+    onReload: () -> Unit,
+) {
+    var editing by remember { mutableStateOf(false) }
+    var gainedFocus by remember(editing) { mutableStateOf(false) }
+    var field by remember(currentUrl) {
+        mutableStateOf(TextFieldValue(currentUrl, TextRange(0, currentUrl.length)))
+    }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    val suggestions = remember(editing, field.text, currentUrl, bookmarks, history) {
+        val q = field.text.trim()
+        if (editing && q.isNotEmpty() && q != currentUrl) buildSearchSuggestions(q, bookmarks, history, limit = 5)
+        else emptyList()
+    }
+
+    val displayHost = remember(currentUrl) {
+        val h = try { Uri.parse(currentUrl).host.orEmpty() } catch (_: Exception) { "" }
+        when {
+            h.isEmpty() -> currentUrl
+            h.startsWith("www.") -> h.removePrefix("www.")
+            else -> h
+        }
+    }
+    val isSecure = currentUrl.startsWith("https://")
+    val pillShape = RoundedCornerShape(22.dp)
+    val incognitoPurple = Color(0xFFA855F7)
+
+    LaunchedEffect(editing) {
+        if (editing) {
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    androidx.compose.foundation.layout.Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BroColors.BgDark)
+            .statusBarsPadding()
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(pillShape)
+                .background(if (isIncognito) Color(0xFF1F1630) else BroColors.DrawerSurface)
+                .border(
+                    1.dp,
+                    when {
+                        editing -> BroColors.AccentBlue
+                        isIncognito -> incognitoPurple
+                        else -> BroColors.DockBorder
+                    },
+                    pillShape,
+                )
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onToggleBookmark, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = "Marcador",
+                    tint = if (isBookmarked) BroColors.GoldStar else Color(0xFFB7C5E3),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (!editing) {
+                if (isIncognito) {
+                    Icon(
+                        imageVector = Icons.Rounded.VisibilityOff,
+                        contentDescription = "Incógnito",
+                        tint = incognitoPurple,
+                        modifier = Modifier.padding(end = 4.dp).size(16.dp),
+                    )
+                } else if (isSecure) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "HTTPS",
+                        tint = Color(0xFF8FA3CC),
+                        modifier = Modifier.padding(end = 2.dp).size(14.dp),
+                    )
+                }
+                IconButton(onClick = onBurnSession, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalFireDepartment,
+                        contentDescription = "Quemar sesión",
+                        tint = Color(0xFFF97316),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable(enabled = !editing) {
+                        field = TextFieldValue(currentUrl, TextRange(0, currentUrl.length))
+                        editing = true
+                    },
+                contentAlignment = if (editing) Alignment.CenterStart else Alignment.Center,
+            ) {
+                if (editing) {
+                    BasicTextField(
+                        value = field,
+                        onValueChange = { field = it },
+                        singleLine = true,
+                        cursorBrush = SolidColor(Color.White),
+                        textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            val q = field.text.trim()
+                            editing = false
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                            if (q.isNotEmpty()) onSubmitUrl(q)
+                        }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                            .onFocusChanged { state ->
+                                if (state.isFocused) gainedFocus = true
+                                else if (gainedFocus) editing = false
+                            },
+                    )
+                } else {
+                    Text(
+                        text = displayHost,
+                        color = Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (editing) {
+                IconButton(
+                    onClick = {
+                        if (field.text.isNotEmpty()) {
+                            field = TextFieldValue("")
+                        } else {
+                            editing = false
+                            focusManager.clearFocus()
+                            keyboard?.hide()
+                        }
+                    },
+                    modifier = Modifier.size(34.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = Color(0xFFB7C5E3), modifier = Modifier.size(19.dp))
+                }
+            } else {
+                IconButton(onClick = onOpenTabs, modifier = Modifier.size(32.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(21.dp)
+                            .border(1.7.dp, Color(0xFFDDE6F7), RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (tabCount > 99) "∞" else "$tabCount",
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            ),
+                        )
+                    }
+                }
+                if (detectedMediaCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenMedia)
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Medios detectados",
+                            tint = Color(0xFF22D3EE),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = detectedMediaCount.toString(),
+                            color = Color(0xFF22D3EE),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(start = 1.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onReload, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Actualizar",
+                        tint = Color(0xFFB7C5E3),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        if (suggestions.isNotEmpty()) {
+            SearchSuggestionsCard(
+                suggestions = suggestions,
+                onSelect = { url ->
+                    editing = false
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    onSubmitUrl(url)
+                },
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}

@@ -1,0 +1,163 @@
+package com.DanyMax.navegador.bro.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
+import com.DanyMax.navegador.bro.R
+import com.DanyMax.navegador.bro.browser.BrowserTab
+import com.DanyMax.navegador.bro.theme.BroColors
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Composable
+fun StackedTabCard(
+    tab: BrowserTab,
+    active: Boolean,
+    tint: Color,
+    onTap: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragX by remember(tab.id) { mutableFloatStateOf(0f) }
+    val shape = RoundedCornerShape(24.dp)
+    val effectiveTint = if (tab.isIncognito) Color(0xFF7E22CE) else tint
+    val cardColor = lerp(BroColors.SurfaceDark, effectiveTint, 0.36f)
+    val borderColor = when {
+        active && tab.isIncognito -> Color(0xFFC084FC)
+        active -> BroColors.AccentBlue
+        tab.isIncognito -> Color(0x99A855F7)
+        else -> Color(0x44FFFFFF)
+    }
+
+    Column(
+        modifier = modifier
+            .offset { IntOffset(dragX.roundToInt(), 0) }
+            .shadow(12.dp, shape)
+            .clip(shape)
+            .background(cardColor)
+            .border(if (active) 2.2.dp else 1.2.dp, borderColor, shape)
+            .pointerInput(tab.id) {
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { _, dx -> dragX += dx },
+                    onDragEnd = { if (abs(dragX) > 220f) onClose() else dragX = 0f },
+                    onDragCancel = { dragX = 0f },
+                )
+            }
+            .clickable(onClick = onTap),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TabFavicon(tab, effectiveTint, 22.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = tab.title.ifBlank { tab.host.ifBlank { tab.url } },
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (tab.isIncognito) {
+                Text(
+                    text = "Incógnito",
+                    color = Color(0xFFE9D5FF),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x66A855F7))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color(0xCCFFFFFF), modifier = Modifier.size(18.dp))
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color(0xFF0B1324)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 16.dp)) {
+                TabFavicon(tab, tint, 38.dp)
+                Spacer(Modifier.height(10.dp))
+                Text(tab.host.ifBlank { tab.url }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tab.url, color = Color(0x88FFFFFF), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabFavicon(tab: BrowserTab, tint: Color, size: Dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(Color.White)
+            .padding(size * 0.14f),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (tab.faviconUrl.isNotEmpty()) {
+            SubcomposeAsyncImage(
+                model = tab.faviconUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                error = { Icon(Icons.Rounded.Language, null, tint = tint) },
+            )
+        } else {
+            Icon(Icons.Rounded.Language, null, tint = tint)
+        }
+    }
+}
