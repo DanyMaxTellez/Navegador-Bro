@@ -19,9 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
@@ -418,55 +421,41 @@ fun NavegadorBroApp(
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (!isInPipMode) {
-                            blockedRedirectUrl?.let { blockedUrl ->
-                                val bHost = try { android.net.Uri.parse(blockedUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { blockedUrl }
-                                androidx.compose.foundation.layout.Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                                        .background(BroColors.SurfaceDark, RoundedCornerShape(16.dp))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "Bloqueada: $bHost",
-                                        color = Color.White,
-                                        fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                        if (!isInPipMode && (blockedRedirectUrl != null || httpsFallbackUrl != null)) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            ) {
+                                blockedRedirectUrl?.let { blockedUrl ->
+                                    val bHost = try { android.net.Uri.parse(blockedUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { blockedUrl }
+                                    ShieldFloatingBanner(
+                                        message = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Bloqueada: $bHost", "Blocked: $bHost", "Bloquée : $bHost"),
+                                        actionLabel = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Permitir", "Allow", "Autoriser"),
+                                        accentColor = Color(0xFF22D3EE),
+                                        onAction = {
+                                            blockedRedirectUrl = null
+                                            com.DanyMax.navegador.bro.browser.AdBlocker.allowRedirectHostForSession(blockedUrl)
+                                            controller.openUrl(blockedUrl)
+                                        },
+                                        onDismiss = { blockedRedirectUrl = null },
                                     )
-                                    TextButton(onClick = {
-                                        blockedRedirectUrl = null
-                                        com.DanyMax.navegador.bro.browser.AdBlocker.allowRedirectHostForSession(blockedUrl)
-                                        controller.openUrl(blockedUrl)
-                                    }) { Text("Permitir", color = Color(0xFF22D3EE)) }
                                 }
-                            }
-                            httpsFallbackUrl?.let { httpUrl ->
-                                val hHost = try { android.net.Uri.parse(httpUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { httpUrl }
-                                androidx.compose.foundation.layout.Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                                        .background(BroColors.SurfaceDark, RoundedCornerShape(16.dp))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        "Sin HTTPS: $hHost",
-                                        color = Color.White,
-                                        fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
+                                httpsFallbackUrl?.let { httpUrl ->
+                                    val hHost = try { android.net.Uri.parse(httpUrl).host.orEmpty().removePrefix("www.") } catch (_: Exception) { httpUrl }
+                                    ShieldFloatingBanner(
+                                        message = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Sin HTTPS: $hHost", "No HTTPS: $hHost", "Sans HTTPS : $hHost"),
+                                        actionLabel = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Abrir igual", "Open anyway", "Ouvrir"),
+                                        accentColor = Color(0xFFF59E0B),
+                                        onAction = {
+                                            httpsFallbackUrl = null
+                                            com.DanyMax.navegador.bro.browser.HttpsOnlyGuard.allowHostForSession(httpUrl)
+                                            controller.openUrl(httpUrl)
+                                        },
+                                        onDismiss = { httpsFallbackUrl = null },
                                     )
-                                    TextButton(onClick = {
-                                        httpsFallbackUrl = null
-                                        com.DanyMax.navegador.bro.browser.HttpsOnlyGuard.allowHostForSession(httpUrl)
-                                        controller.openUrl(httpUrl)
-                                    }) { Text("Abrir igual", color = Color(0xFFF59E0B)) }
                                 }
                             }
                         }
@@ -866,5 +855,82 @@ fun NavegadorBroApp(
             },
             confirmButton = { TextButton(onClick = { showAbout = false }) { Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cerrar", "Close", "Fermer"), color = androidx.compose.ui.graphics.Color(0xFF38BDF8)) } },
         )
+    }
+}
+
+@Composable
+private fun ShieldFloatingBanner(
+    message: String,
+    actionLabel: String,
+    accentColor: Color,
+    onAction: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(10.dp, shape)
+            .clip(shape)
+            .background(BroColors.SurfaceDark)
+            .border(1.dp, BroColors.DockBorder, shape)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(accentColor.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Shield,
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+        Text(
+            text = message,
+            color = Color.White,
+            fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(accentColor.copy(alpha = 0.16f))
+                .clickable(onClick = onAction)
+                .padding(horizontal = 11.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = actionLabel,
+                color = accentColor,
+                fontSize = androidx.compose.ui.unit.TextUnit(12.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cerrar", "Close", "Fermer"),
+                tint = BroColors.TextMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
