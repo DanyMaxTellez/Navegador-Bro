@@ -7,10 +7,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 
 /** Consumes stray taps on full-screen overlays so touches never leak to HomeScreen or WebView behind. */
@@ -21,25 +25,79 @@ fun Modifier.consumeClicks(): Modifier = composed {
     ) {}
 }
 
-/** Lightweight Markdown renderer for Bro AI chat bubbles (**bold** and `inline code`). */
-fun formatBroMarkdown(raw: String): AnnotatedString = buildAnnotatedString {
-    val tokenRegex = Regex("""(\*\*[^*]+\*\*|`[^`]+`)""")
+/**
+ * Lightweight Markdown renderer for Bro AI chat bubbles:
+ * supports [label](https://url), bare https://url links, **bold**, and `inline code`.
+ */
+fun formatBroMarkdown(
+    raw: String,
+    onOpenUrl: ((String) -> Unit)? = null,
+): AnnotatedString = buildAnnotatedString {
+    val linkStyles = TextLinkStyles(
+        style = SpanStyle(
+            color = Color(0xFF38BDF8),
+            fontWeight = FontWeight.SemiBold,
+            textDecoration = TextDecoration.Underline,
+        ),
+    )
+    val tokenRegex = Regex(
+        """\[([^\]]+)\]\((https?://[^\s)]+)\)|(\*\*[^*]+\*\*)|(`[^`]+`)|(https?://[^\s)\]>]+)""",
+    )
     var last = 0
     for (m in tokenRegex.findAll(raw)) {
         if (m.range.first > last) append(raw.substring(last, m.range.first))
-        val tok = m.value
+        val mdLabel = m.groups[1]?.value
+        val mdUrl = m.groups[2]?.value
+        val boldTok = m.groups[3]?.value
+        val codeTok = m.groups[4]?.value
+        val bareUrl = m.groups[5]?.value
+
         when {
-            tok.startsWith("**") && tok.endsWith("**") && tok.length > 4 -> {
+            mdLabel != null && mdUrl != null -> {
+                val cleanUrl = mdUrl.trim()
+                if (onOpenUrl != null) {
+                    withLink(
+                        LinkAnnotation.Url(
+                            url = cleanUrl,
+                            styles = linkStyles,
+                            linkInteractionListener = { onOpenUrl(cleanUrl) },
+                        ),
+                    ) {
+                        append(mdLabel)
+                    }
+                } else {
+                    withStyle(linkStyles.style!!) { append(mdLabel) }
+                }
+            }
+            boldTok != null && boldTok.length > 4 -> {
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White)) {
-                    append(tok.substring(2, tok.length - 2))
+                    append(boldTok.substring(2, boldTok.length - 2))
                 }
             }
-            tok.startsWith("`") && tok.endsWith("`") && tok.length > 2 -> {
+            codeTok != null && codeTok.length > 2 -> {
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = Color(0xFF7DD3FC))) {
-                    append(tok.substring(1, tok.length - 1))
+                    append(codeTok.substring(1, codeTok.length - 1))
                 }
             }
-            else -> append(tok)
+            bareUrl != null -> {
+                val cleanUrl = bareUrl.trimEnd('.', ',', ';', ':', '!', '?')
+                val trailing = bareUrl.substring(cleanUrl.length)
+                if (onOpenUrl != null) {
+                    withLink(
+                        LinkAnnotation.Url(
+                            url = cleanUrl,
+                            styles = linkStyles,
+                            linkInteractionListener = { onOpenUrl(cleanUrl) },
+                        ),
+                    ) {
+                        append(cleanUrl)
+                    }
+                } else {
+                    withStyle(linkStyles.style!!) { append(cleanUrl) }
+                }
+                if (trailing.isNotEmpty()) append(trailing)
+            }
+            else -> append(m.value)
         }
         last = m.range.last + 1
     }

@@ -204,6 +204,15 @@ class BroAiRepository(context: Context) {
                 return
             }
 
+            // 2.5. Instant multi-tab link opener from previous Bro AI replies (works with Cloud & Nano)
+            if (bridge != null) {
+                val openPrev = BroBrowserActions.tryHandleOpenPreviousLinks(trimmed, historyBefore, bridge)
+                if (openPrev != null) {
+                    openPrev.directReply?.let { append(BroAiMessage(text = it, isUser = false), sessionId = targetSessionId) }
+                    return
+                }
+            }
+
             // 3. Instant local browser control commands
             if (bridge != null && pageContext == null) {
                 val direct = BroBrowserActions.tryHandleDirectCommand(trimmed, bridge)

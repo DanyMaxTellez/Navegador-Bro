@@ -42,7 +42,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import coil.compose.SubcomposeAsyncImage
+import com.DanyMax.navegador.bro.R
 import com.DanyMax.navegador.bro.browser.BrowserTab
 import com.DanyMax.navegador.bro.i18n.BroI18n
 import com.DanyMax.navegador.bro.theme.BroColors
@@ -62,11 +66,17 @@ fun StackedTabCard(
     val currentOnClose by rememberUpdatedState(onClose)
     val swipeThresholdPx = with(LocalDensity.current) { 110.dp.toPx() }
     val shape = RoundedCornerShape(24.dp)
-    val effectiveTint = if (tab.isIncognito) Color(0xFF7E22CE) else tint
+    val effectiveTint = when {
+        tab.isBroAi -> Color(0xFF6366F1)
+        tab.isIncognito -> Color(0xFF7E22CE)
+        else -> tint
+    }
     val cardColor = lerp(BroColors.SurfaceDark, effectiveTint, 0.36f)
     val borderColor = when {
+        active && tab.isBroAi -> Color(0xFF818CF8)
         active && tab.isIncognito -> Color(0xFFC084FC)
         active -> BroColors.AccentBlue
+        tab.isBroAi -> Color(0x99818CF8)
         tab.isIncognito -> Color(0x99A855F7)
         else -> Color(0x44FFFFFF)
     }
@@ -104,7 +114,18 @@ fun StackedTabCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (tab.isIncognito) {
+            if (tab.isBroAi) {
+                Text(
+                    text = "AI",
+                    color = Color(0xFFE0E7FF),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x666366F1))
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            } else if (tab.isIncognito) {
                 Text(
                     text = BroI18n.tr("Incógnito", "Incognito", "Privé"),
                     color = Color(0xFFE9D5FF),
@@ -130,10 +151,23 @@ fun StackedTabCard(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 16.dp)) {
-                TabFavicon(tab, effectiveTint, 38.dp)
+                TabFavicon(tab, effectiveTint, 42.dp)
                 Spacer(Modifier.height(10.dp))
-                Text(tab.host.ifBlank { tab.url }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(tab.url, color = Color(0x88FFFFFF), fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (tab.isBroAi) "Bro AI" else tab.host.ifBlank { tab.url },
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (tab.isBroAi) BroI18n.tr("Asistente IA · Navegador Bro", "AI Assistant · Bro Browser", "Assistant IA · Navigateur Bro") else tab.url,
+                    color = Color(0x88FFFFFF),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -141,6 +175,17 @@ fun StackedTabCard(
 
 @Composable
 private fun TabFavicon(tab: BrowserTab, tint: Color, size: Dp) {
+    if (tab.isBroAi) {
+        Image(
+            painter = painterResource(R.drawable.ic_bro_ai_app),
+            contentDescription = "Bro AI",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(size * 0.28f)),
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .size(size)

@@ -36,10 +36,72 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
 - [ACTION:CLOSE_ALL_TABS] / [ACTION:CLEAR_HISTORY] / [ACTION:BURN_SESSION]
 """
 
+    private val MD_LINK_REGEX = Regex("""\[([^\]]+)\]\((https?://[^\s)]+)\)""")
+    private val BARE_URL_REGEX = Regex("""https?://[^\s)\]>]+""")
+
     private fun userExplicitlyAskedToOpen(userPrompt: String): Boolean {
         val low = userPrompt.lowercase()
-        return listOf("abre ", "abrir ", "ábreme", "abreme", "ir a ", "entra a ", "navega a ", "carga ", "llévame", "llevame", "visita ", "open ")
-            .any { low.contains(it) }
+        return listOf(
+            "abre ", "abrir ", "ábreme", "abreme", "ábrelo", "abrelo", "ábrela", "abrela",
+            "ábrelos", "abrelos", "ábrelas", "abrelas", "aber ", "ir a ", "entra a ",
+            "navega a ", "carga ", "llévame", "llevame", "visita ", "open ", "en pestaña",
+        ).any { low.contains(it) }
+    }
+
+    fun extractUrlsFromText(text: String): List<String> {
+        val found = LinkedHashSet<String>()
+        for (m in MD_LINK_REGEX.findAll(text)) {
+            val u = m.groupValues[2].trim()
+            if (isSafeWebUrl(u)) found.add(u)
+        }
+        for (m in BARE_URL_REGEX.findAll(text)) {
+            val u = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')')
+            if (isSafeWebUrl(u)) found.add(u)
+        }
+        return found.take(8)
+    }
+
+    /**
+     * Handles commands like "ábrelos en pestañas separadas", "abre los links en pestañas",
+     * "open them in separate tabs" directly from the URLs in recent assistant replies.
+     */
+    fun tryHandleOpenPreviousLinks(
+        prompt: String,
+        history: List<BroAiMessage>,
+        bridge: BroBrowserBridge,
+    ): BroActionOutcome? {
+        val low = prompt.trim().lowercase()
+        val wantsOpen = listOf(
+            "ábrelos", "abrelos", "ábrelas", "abrelas", "ábrelo", "abrelo", "ábrela", "abrela",
+            "abre ", "abrir ", "aber ", "open ",
+        ).any { low.contains(it) }
+        val refersToLinksOrTabs = listOf(
+            "ábrelos", "abrelos", "ábrelas", "abrelas", "link", "enlace", "pestaña", "pestana",
+            "tab", "resultado", "todos", "esos", "estos", "them", "separad", "diferente", "comparar", "compara",
+        ).any { low.contains(it) }
+        if (!wantsOpen || !refersToLinksOrTabs) return null
+
+        val incognito = low.contains("incógnito") || low.contains("incognito")
+        // Collect URLs from the most recent assistant message that actually has links/sources
+        val urls = LinkedHashSet<String>()
+        for (msg in history.asReversed()) {
+            if (msg.isUser) continue
+            extractUrlsFromText(msg.text).forEach { urls.add(it) }
+            msg.sources.forEach { src -> if (isSafeWebUrl(src.url)) urls.add(src.url) }
+            if (urls.isNotEmpty()) break
+        }
+        if (urls.isEmpty()) return null
+
+        val toOpen = urls.take(8)
+        val count = bridge.onOpenUrlsInTabs(toOpen, incognito)
+        if (count <= 0) return null
+        val list = toOpen.take(count).joinToString("\n") { u ->
+            val host = try { android.net.Uri.parse(u).host.orEmpty().removePrefix("www.") } catch (_: Exception) { u }
+            "• [$host]($u)"
+        }
+        return BroActionOutcome(
+            directReply = "Listo, abrí **$count pestañas separadas**:\n\n$list",
+        )
     }
 
     fun tryHandleDirectCommand(prompt: String, bridge: BroBrowserBridge): BroActionOutcome? {
@@ -133,13 +195,15 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
         val matches = ACTION_TAG_REGEX.findAll(rawReply).toList()
         if (matches.isEmpty()) return rawReply to null
         var cleaned = ACTION_TAG_REGEX.replace(rawReply, "").trim()
-        if (!allowAutoActions) return cleaned to null
         val notes = ArrayList<String>()
         var pending: PendingBroAction? = null
+        val urlsToOpen = ArrayList<String>()
+        val incognitoUrlsToOpen = ArrayList<String>()
 
         for (m in matches) {
             val parts = m.groupValues[1].split("|").map { it.trim() }
             val cmd = parts.firstOrNull().orEmpty().uppercase()
+            if (!allowAutoActions && cmd != "OPEN_URL" && cmd != "OPEN_INCOGNITO") continue
             when (cmd) {
                 "ADD_BOOKMARK" -> {
                     val title = parts.getOrNull(1).orEmpty()
@@ -191,7 +255,7 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
                         val bm = bridge.findBookmark(target)
                         val url = bm?.url ?: target
                         if (url.isNotBlank() && url != BroBookmark.BRO_AI_URL && isSafeWebUrl(url)) {
-                            bridge.onOpenUrlInBrowser(url, cmd == "OPEN_INCOGNITO")
+                            if (cmd == "OPEN_INCOGNITO") incognitoUrlsToOpen.add(url) else urlsToOpen.add(url)
                         }
                     }
                 }
@@ -227,6 +291,12 @@ Si el usuario pide ejecutar una acción, incluye al final la etiqueta exacta cor
                     bridge.onBurnSession(); "Sesión quemada."
                 }
             }
+        }
+        if (urlsToOpen.isNotEmpty()) {
+            bridge.onOpenUrlsInTabs(urlsToOpen.distinct(), false)
+        }
+        if (incognitoUrlsToOpen.isNotEmpty()) {
+            bridge.onOpenUrlsInTabs(incognitoUrlsToOpen.distinct(), true)
         }
         if (notes.isNotEmpty()) {
             cleaned = if (cleaned.isBlank()) notes.joinToString("\n") else "$cleaned\n\n${notes.joinToString("\n")}"

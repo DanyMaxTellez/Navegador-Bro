@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.DanyMax.navegador.bro.data.BroBookmark
 import com.DanyMax.navegador.bro.theme.BroUrls
 import java.net.URLEncoder
 
@@ -19,10 +20,11 @@ class BrowserTab(
     initialUrl: String,
     val isIncognito: Boolean = false,
     initialDesktopMode: Boolean = false,
+    val isBroAi: Boolean = false,
 ) {
     var url by mutableStateOf(initialUrl)
-    var title by mutableStateOf("")
-    var progress by mutableIntStateOf(10)
+    var title by mutableStateOf(if (isBroAi) "Bro AI" else "")
+    var progress by mutableIntStateOf(if (isBroAi) 100 else 10)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var desktopMode by mutableStateOf(initialDesktopMode)
@@ -30,20 +32,20 @@ class BrowserTab(
     var readerMode by mutableStateOf(false)
     val detectedMedia = mutableStateListOf<DetectedMedia>()
     @Volatile var currentUrl: String = initialUrl
-    @Volatile var currentTitle: String = ""
+    @Volatile var currentTitle: String = if (isBroAi) "Bro AI" else ""
     @Volatile var currentUa: String = ""
     @Volatile var lastIframeUrl: String = ""
-    @Volatile var awaitingInitialLoad: Boolean = true
+    @Volatile var awaitingInitialLoad: Boolean = !isBroAi
     @Volatile var navigationGen: Long = 0L
     internal var snifferBridge: MediaSnifferBridge? = null
     var webView: WebView? = null
     private var defaultUa: String = ""
 
     val host: String
-        get() = try { Uri.parse(url).host.orEmpty() } catch (_: Exception) { "" }
+        get() = if (isBroAi) "bro://ai" else try { Uri.parse(url).host.orEmpty() } catch (_: Exception) { "" }
 
     val faviconUrl: String
-        get() = if (isIncognito || host.isEmpty()) "" else "https://www.google.com/s2/favicons?sz=128&domain=$host"
+        get() = if (isBroAi || isIncognito || host.isEmpty()) "" else "https://www.google.com/s2/favicons?sz=128&domain=$host"
 
     fun toggleReaderMode() {
         readerMode = !readerMode
@@ -196,19 +198,71 @@ class BrowserController {
     val activeTab: BrowserTab?
         get() = if (!isOnHome && activeIndex in tabs.indices) tabs[activeIndex] else null
 
-    /** Opens a URL: creates a new tab when launched from Home, or navigates the active tab. */
+    /** Opens or switches to the native Bro AI tab. */
+    fun openBroAiTab() {
+        val existingIdx = tabs.indexOfFirst { it.isBroAi }
+        if (existingIdx >= 0) {
+            activeIndex = existingIdx
+            isOnHome = false
+            return
+        }
+        if (tabs.size >= 15) closeTab(0)
+        val tab = BrowserTab(nextId++, BroBookmark.BRO_AI_URL, isIncognito = false, isBroAi = true)
+        tabs.add(tab)
+        activeIndex = tabs.lastIndex
+        isOnHome = false
+    }
+
+    /** Opens multiple URLs in separate tabs, preserving any Bro AI tab, and optionally switching to the first one. */
+    fun openUrlsInNewTabs(
+        urls: List<String>,
+        incognito: Boolean = false,
+        switchToFirst: Boolean = true,
+    ): Int {
+        var firstAddedId: Long? = null
+        var opened = 0
+        for (raw in urls) {
+            val rawTarget = toUrlOrGoogleSearch(raw) ?: continue
+            val target = HttpsOnlyGuard.upgradeIfNeeded(TrackingCleaner.cleanUrl(rawTarget))
+            if (tabs.size >= 15) {
+                val evictIdx = tabs.indexOfFirst { !it.isBroAi && it.id != firstAddedId }.takeIf { it >= 0 } ?: 0
+                closeTab(evictIdx)
+            }
+            val tab = BrowserTab(nextId++, target, isIncognito = incognito)
+            tabs.add(tab)
+            if (firstAddedId == null) firstAddedId = tab.id
+            opened++
+        }
+        if (switchToFirst && firstAddedId != null) {
+            val idx = tabs.indexOfFirst { it.id == firstAddedId }
+            if (idx >= 0) {
+                activeIndex = idx
+                isOnHome = false
+            }
+        }
+        return opened
+    }
+
+    /** Opens a URL: creates a new tab when launched from Home or from Bro AI, or navigates the active tab. */
     fun openUrl(
         raw: String,
         forceNewTab: Boolean = false,
         incognito: Boolean = incognitoMode,
         desktopMode: Boolean = false,
     ) {
+        if (raw.trim() == BroBookmark.BRO_AI_URL) {
+            openBroAiTab()
+            return
+        }
         val rawTarget = toUrlOrGoogleSearch(raw) ?: return
         val target = HttpsOnlyGuard.upgradeIfNeeded(TrackingCleaner.cleanUrl(rawTarget))
         val activeMismatch = activeIndex in tabs.indices &&
-            (tabs[activeIndex].isIncognito != incognito || (desktopMode && !tabs[activeIndex].desktopMode))
+            (tabs[activeIndex].isBroAi || tabs[activeIndex].isIncognito != incognito || (desktopMode && !tabs[activeIndex].desktopMode))
         if (isOnHome || forceNewTab || activeIndex !in tabs.indices || activeMismatch) {
-            if (tabs.size >= 15) closeTab(0)
+            if (tabs.size >= 15) {
+                val evictIdx = tabs.indexOfFirst { !it.isBroAi }.takeIf { it >= 0 } ?: 0
+                closeTab(evictIdx)
+            }
             val tab = BrowserTab(nextId++, target, isIncognito = incognito, initialDesktopMode = desktopMode)
             tabs.add(tab)
             activeIndex = tabs.lastIndex

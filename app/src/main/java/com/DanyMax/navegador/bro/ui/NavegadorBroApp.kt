@@ -85,7 +85,6 @@ fun NavegadorBroApp(
     val activeDls = remember(downloads) { downloads.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED } }
 
     var showBookmarks by remember { mutableStateOf(false) }
-    var showBroAi by remember { mutableStateOf(false) }
     var broAiPageContext by remember { mutableStateOf<com.DanyMax.navegador.bro.ai.BroAiPageContext?>(null) }
     var showTabs by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
@@ -112,13 +111,44 @@ fun NavegadorBroApp(
     val wallpaperFile = remember { java.io.File(ctx.filesDir, "bro_custom_wallpaper.img") }
     var wallpaperVersion by remember { mutableIntStateOf(if (wallpaperFile.exists()) 1 else 0) }
     val appVersion = remember(ctx) {
-        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty().ifBlank { "2.1.0" }
+        runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty().ifBlank { "2.2.0" }
+    }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { broAiRepo.releaseResources() }
+    }
+
+    val broBridge = remember(bookmarksRepo, controller, historyRepo, shieldRepo, downloadsRepo) {
+        com.DanyMax.navegador.bro.ai.BroBrowserBridge(
+            bookmarksRepo = bookmarksRepo,
+            controller = controller,
+            historyRepo = historyRepo,
+            shieldRepo = shieldRepo,
+            downloadsRepo = downloadsRepo,
+            onOpenUrlInBrowser = { url, incog ->
+                controller.openUrl(url, forceNewTab = true, incognito = incog)
+            },
+            onOpenUrlsInTabs = { urls, incog ->
+                val opened = controller.openUrlsInNewTabs(urls, incognito = incog, switchToFirst = true)
+                if (opened > 0) {
+                    Toast.makeText(
+                        ctx,
+                        BroI18n.tr("$opened pestañas abiertas", "$opened tabs opened", "$opened onglets ouverts"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                opened
+            },
+            onBurnSession = {
+                com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
+            },
+        )
     }
 
     val openUrlOrBroAi: (String) -> Unit = { url ->
         if (url == BroBookmark.BRO_AI_URL) {
             broAiPageContext = null
-            showBroAi = true
+            controller.openBroAiTab()
         } else {
             controller.openUrl(url)
         }
@@ -229,7 +259,7 @@ fun NavegadorBroApp(
     }
 
     val activeTab = controller.activeTab
-    val anyOverlay = showBroAi || showBookmarks || showTabs || showDownloads || showMedia || showHistory || showShield || showShieldFilters || showPageMenu
+    val anyOverlay = showBookmarks || showTabs || showDownloads || showMedia || showHistory || showShield || showShieldFilters || showPageMenu
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.DanyMax.navegador.bro.browser.IncognitoProfileManager.cleanupOrphanedProfiles()
@@ -272,7 +302,6 @@ fun NavegadorBroApp(
             showHistory -> showHistory = false
             showDownloads -> showDownloads = false
             showTabs -> showTabs = false
-            showBroAi -> showBroAi = false
             showBookmarks -> showBookmarks = false
             showPageMenu -> showPageMenu = false
             drawerState.isOpen -> scope.launch { drawerState.close() }
@@ -291,7 +320,7 @@ fun NavegadorBroApp(
                 tabCount = controller.tabs.size,
                 activeDownloads = activeDls,
                 onHome = { scope.launch { drawerState.close() }; controller.goHome() },
-                onBroAi = { scope.launch { drawerState.close() }; broAiPageContext = null; showBroAi = true },
+                onBroAi = { scope.launch { drawerState.close() }; broAiPageContext = null; controller.openBroAiTab() },
                 onBookmarks = { scope.launch { drawerState.close() }; showBookmarks = true },
                 onTabs = { scope.launch { drawerState.close() }; showTabs = true },
                 onDownloads = { scope.launch { drawerState.close() }; showDownloads = true },
@@ -321,6 +350,32 @@ fun NavegadorBroApp(
                     onOpenSideMenu = { scope.launch { drawerState.open() } },
                     onLongPressBookmark = { bm, pos -> actionBookmark = bm to pos },
                 )
+            } else if (activeTab.isBroAi) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    BroAiScreen(
+                        repo = broAiRepo,
+                        bridge = broBridge,
+                        pageContext = broAiPageContext,
+                        onClearPageContext = { broAiPageContext = null },
+                        onOpenUrl = { url -> controller.openUrl(url, forceNewTab = true) },
+                        onBack = { controller.goHome() },
+                        tabCount = controller.tabs.size,
+                        onOpenTabs = { showTabs = true },
+                        embeddedInTab = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (!isInPipMode) {
+                        WebToolbar(
+                            canGoForward = false,
+                            onOpenMenu = { scope.launch { drawerState.open() } },
+                            onBack = { controller.goHome() },
+                            onHome = { controller.goHome() },
+                            onForward = {},
+                            onOpenPageMenu = { showTabs = true },
+                            onOpenTabs = { showTabs = true },
+                        )
+                    }
+                }
             } else {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
                     val bookmarked = bookmarksRepo.containsUrl(activeTab.url)
@@ -522,7 +577,7 @@ fun NavegadorBroApp(
                 }
             }
 
-            if (showPageMenu && activeTab != null) {
+            if (showPageMenu && activeTab != null && !activeTab.isBroAi) {
                 WebPageMenuPopup(
                     title = activeTab.title,
                     host = activeTab.host.removePrefix("www."),
@@ -536,7 +591,7 @@ fun NavegadorBroApp(
                             broAiPageContext = com.DanyMax.navegador.bro.ai.BroPageExtractor.extract(
                                 activeTab.webView, activeTab.title, activeTab.url,
                             )
-                            showBroAi = true
+                            controller.openBroAiTab()
                         }
                     },
                     onTranslate = {
@@ -615,32 +670,6 @@ fun NavegadorBroApp(
             AnimatedVisibility(showBookmarks, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
                 BookmarksDrawerScreen(allBookmarks, openUrlOrBroAi, { showAddDialog = true }, { bm, pos -> actionBookmark = bm to pos }, { showBookmarks = false })
             }
-            AnimatedVisibility(showBroAi, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
-                val broBridge = remember(bookmarksRepo, controller, historyRepo, shieldRepo, downloadsRepo) {
-                    com.DanyMax.navegador.bro.ai.BroBrowserBridge(
-                        bookmarksRepo = bookmarksRepo,
-                        controller = controller,
-                        historyRepo = historyRepo,
-                        shieldRepo = shieldRepo,
-                        downloadsRepo = downloadsRepo,
-                        onOpenUrlInBrowser = { url, incog ->
-                            showBroAi = false
-                            controller.openUrl(url, forceNewTab = true, incognito = incog)
-                        },
-                        onBurnSession = {
-                            com.DanyMax.navegador.bro.browser.SessionBurner.burnAll(ctx, controller, historyRepo)
-                        },
-                    )
-                }
-                BroAiScreen(
-                    repo = broAiRepo,
-                    bridge = broBridge,
-                    pageContext = broAiPageContext,
-                    onClearPageContext = { broAiPageContext = null },
-                    onOpenUrl = { url -> showBroAi = false; controller.openUrl(url, forceNewTab = true) },
-                    onBack = { showBroAi = false },
-                )
-            }
             AnimatedVisibility(showTabs, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
                 TabsSwitcherScreen(
                     tabs = controller.tabs,
@@ -685,7 +714,7 @@ fun NavegadorBroApp(
             AnimatedVisibility(showShield, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
                 ShieldScreen(
                     config = shieldConfig,
-                    currentSiteHost = activeTab?.host?.removePrefix("www.").orEmpty(),
+                    currentSiteHost = activeTab?.takeUnless { it.isBroAi }?.host?.removePrefix("www.").orEmpty(),
                     onBack = { showShield = false },
                     onToggleAdBlock = { shieldRepo.setAdBlockEnabled(it) },
                     onToggleAntiRedirect = { shieldRepo.setAntiRedirectEnabled(it) },
@@ -737,7 +766,7 @@ fun NavegadorBroApp(
                     onRemoveCustomList = { shieldRepo.removeCustomList(it) },
                 )
             }
-            AnimatedVisibility(showMedia && activeTab != null, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
+            AnimatedVisibility(showMedia && activeTab != null && !activeTab.isBroAi, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
                 activeTab?.let { tab ->
                     MediaSnifferScreen(
                         items = tab.detectedMedia,

@@ -86,6 +86,10 @@ fun BroAiScreen(
     onClearPageContext: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onBack: () -> Unit,
+    tabCount: Int = 1,
+    onOpenTabs: () -> Unit = {},
+    embeddedInTab: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -116,7 +120,7 @@ fun BroAiScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { repo.releaseResources() }
+        onDispose { repo.stopSpeaking() }
     }
 
     val lastMsgLen = messages.lastOrNull()?.text?.length ?: 0
@@ -125,8 +129,13 @@ fun BroAiScreen(
         if (totalItems > 0) listState.animateScrollToItem(totalItems - 1)
     }
 
-    Column(
-        modifier = Modifier
+    val containerModifier = if (embeddedInTab) {
+        modifier
+            .fillMaxWidth()
+            .background(BroColors.BgDark)
+            .statusBarsPadding()
+    } else {
+        modifier
             .fillMaxSize()
             .background(BroColors.BgDark)
             .clickable(
@@ -135,14 +144,18 @@ fun BroAiScreen(
             ) {}
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding(),
-    ) {
+            .imePadding()
+    }
+
+    Column(modifier = containerModifier) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+            if (!embeddedInTab) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                }
             }
             Image(
                 painterResource(R.drawable.ic_bro_ai_app),
@@ -157,13 +170,34 @@ fun BroAiScreen(
                 Text("Bro AI", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                 Text(engineLabel, color = Color(0xFF818CF8), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
-            IconButton(onClick = { showHistory = true }) {
+            if (embeddedInTab) {
+                IconButton(onClick = onOpenTabs, modifier = Modifier.size(36.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(21.dp)
+                            .border(1.7.dp, Color(0xFFDDE6F7), RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (tabCount > 99) "∞" else "$tabCount",
+                            style = TextStyle(
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            ),
+                        )
+                    }
+                }
+            }
+            IconButton(onClick = { showHistory = true }, modifier = Modifier.size(36.dp)) {
                 Icon(androidx.compose.material.icons.Icons.Rounded.History, "Historial y memoria", tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = { repo.newChat(); Toast.makeText(ctx, BroI18n.tr("Nuevo chat", "New chat", "Nouveau chat"), Toast.LENGTH_SHORT).show() }) {
+            IconButton(onClick = { repo.newChat(); Toast.makeText(ctx, BroI18n.tr("Nuevo chat", "New chat", "Nouveau chat"), Toast.LENGTH_SHORT).show() }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Rounded.AddComment, BroI18n.tr("Nuevo chat", "New chat", "Nouveau chat"), tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
             }
-            IconButton(onClick = { showSettings = true }) {
+            IconButton(onClick = { showSettings = true }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Rounded.Settings, BroI18n.tr("Ajustes", "Settings", "Paramètres"), tint = Color(0xFFB7C5E3), modifier = Modifier.size(20.dp))
             }
         }
@@ -436,8 +470,8 @@ private fun ChatBubble(
                 .border(1.dp, if (msg.isUser) Color(0x44FFFFFF) else BroColors.DockBorder, RoundedCornerShape(16.dp))
                 .padding(12.dp),
         ) {
-            val renderedText = remember(msg.text, msg.isUser) {
-                if (msg.isUser) androidx.compose.ui.text.AnnotatedString(msg.text) else formatBroMarkdown(msg.text)
+            val renderedText = remember(msg.text, msg.isUser, onOpenUrl) {
+                if (msg.isUser) androidx.compose.ui.text.AnnotatedString(msg.text) else formatBroMarkdown(msg.text, onOpenUrl)
             }
             Text(renderedText, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
             if (!msg.isUser) {

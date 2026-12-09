@@ -19,6 +19,10 @@ class BroBrowserBridge(
     val shieldRepo: ShieldRepository,
     val downloadsRepo: DownloadRepository,
     val onOpenUrlInBrowser: (url: String, incognito: Boolean) -> Unit,
+    val onOpenUrlsInTabs: (urls: List<String>, incognito: Boolean) -> Int = { urls, incog ->
+        urls.forEach { onOpenUrlInBrowser(it, incog) }
+        urls.size
+    },
     val onBurnSession: () -> Unit,
 ) {
     fun buildSnapshot(): String {
