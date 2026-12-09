@@ -94,7 +94,19 @@ fun ShieldScreen(
         ) {
             ToggleCard(
                 title = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Bloquear anuncios y rastreadores", "Block ads & trackers", "Bloquer pubs et traqueurs"),
-                subtitle = com.DanyMax.navegador.bro.i18n.BroI18n.tr("${config.totalActiveRules} dominios bloqueados activos", "${config.totalActiveRules} active blocked domains", "${config.totalActiveRules} domaines bloqués actifs"),
+                subtitle = if (config.adBlockEnabled) {
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "${config.totalActiveRules} dominios bloqueados activos",
+                        "${config.totalActiveRules} active blocked domains",
+                        "${config.totalActiveRules} domaines bloqués actifs",
+                    )
+                } else {
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Desactivado · ${config.totalActiveRules} dominios en pausa",
+                        "Disabled · ${config.totalActiveRules} domains paused",
+                        "Désactivé · ${config.totalActiveRules} domaines en pause",
+                    )
+                },
                 checked = config.adBlockEnabled,
                 onCheckedChange = onToggleAdBlock,
             )
@@ -119,6 +131,7 @@ fun ShieldScreen(
                 onCheckedChange = onToggleHttpsOnly,
             )
             val activeLists = config.lists.count { it.enabled }
+            val downloadedLists = config.lists.count { it.enabled && it.lastUpdatedMs > 0L }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -138,7 +151,15 @@ fun ShieldScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Filtros de anuncios", "Ad filter lists", "Listes de filtres"), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("$activeLists listas activas · EasyList, EasyPrivacy, Peter Lowe...", "$activeLists active lists · EasyList, EasyPrivacy, Peter Lowe...", "$activeLists listes actives · EasyList, EasyPrivacy, Peter Lowe..."), color = BroColors.TextMuted, fontSize = 12.sp)
+                    Text(
+                        com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                            "$activeLists listas activas ($downloadedLists descargadas) · EasyList, EasyPrivacy...",
+                            "$activeLists active lists ($downloadedLists downloaded) · EasyList, EasyPrivacy...",
+                            "$activeLists listes actives ($downloadedLists téléchargées) · EasyList, EasyPrivacy...",
+                        ),
+                        color = BroColors.TextMuted,
+                        fontSize = 12.sp,
+                    )
                 }
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = BroColors.TextMuted)
             }

@@ -116,6 +116,20 @@ object AdBlocker {
         this.whitelistedHosts = whitelist
     }
 
+    fun setFlags(enabled: Boolean, antiRedirect: Boolean) {
+        this.enabled = enabled
+        this.antiRedirectEnabled = antiRedirect
+    }
+
+    fun setWhitelist(whitelist: Set<String>) {
+        this.whitelistedHosts = whitelist
+    }
+
+    fun setFilterSets(extraHosts: Set<String>, thirdPartyHosts: Set<String>) {
+        this.extraHosts = extraHosts
+        this.thirdPartyHosts = thirdPartyHosts
+    }
+
     fun activeRuleCount(): Int = CORE_HOSTS.size + extraHosts.size + thirdPartyHosts.size
 
     fun allowRedirectHostForSession(url: String) {
@@ -142,7 +156,7 @@ object AdBlocker {
         if (host.isEmpty()) return false
         val pageHost = if (pageUrl.isNotBlank()) hostOf(pageUrl) else ""
         if (pageHost.isNotEmpty() && rootDomain(host) == rootDomain(pageHost)) {
-            return host != pageHost && (host in CORE_HOSTS || host in extraHosts)
+            return host != pageHost && (matchesSet(host, CORE_HOSTS) || matchesSet(host, extraHosts))
         }
         return isBlockedHost(host) || matchesSet(host, thirdPartyHosts)
     }

@@ -1,11 +1,21 @@
 package com.DanyMax.navegador.bro.data
 
 import android.content.Context
+import android.net.Uri
+import android.util.Log
 import com.DanyMax.navegador.bro.browser.AdBlocker
+import com.DanyMax.navegador.bro.browser.HttpsOnlyGuard
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,9 +26,11 @@ import java.util.concurrent.TimeUnit
 /**
  * Manages updatable ABP / hosts filter lists, per-site whitelist, and Anti-Redirect state.
  * Stores downloaded lists in filesDir/filters/ and compiles them into AdBlocker's fast HashSet.
+ * All UI toggles update memory in O(1) on the calling thread and offload disk I/O and filter rebuilds to Dispatchers.IO.
  */
 class ShieldRepository(context: Context) {
-    private val configLock = Any()
+    private val ioLock = Any()
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val configFile = File(context.filesDir, "bro_shield.json")
     private val filtersDir = File(context.filesDir, "filters").apply { mkdirs() }
     private val http = OkHttpClient.Builder()
@@ -26,6 +38,7 @@ class ShieldRepository(context: Context) {
         .readTimeout(25, TimeUnit.SECONDS)
         .build()
 
+    @Volatile
     var needsMigrationRefresh: Boolean = false
         private set
 
@@ -33,74 +46,118 @@ class ShieldRepository(context: Context) {
     val config: StateFlow<ShieldConfig> = _config.asStateFlow()
 
     init {
-        _config.value = migrateOrRebuild(_config.value)
+        applyRuntimeFlags(_config.value)
+        ioScope.launch {
+            if (migrateOrRebuildLocked()) updateAllEnabled()
+        }
     }
 
     fun reload() {
-        _config.value = migrateOrRebuild(loadConfig())
+        val loaded = loadConfig()
+        _config.value = loaded
+        applyRuntimeFlags(loaded)
+        ioScope.launch {
+            if (migrateOrRebuildLocked()) updateAllEnabled()
+        }
     }
 
     fun setAdBlockEnabled(enabled: Boolean) {
-        updateConfig(_config.value.copy(adBlockEnabled = enabled))
+        val next = updateState { it.copy(adBlockEnabled = enabled) }
+        AdBlocker.setFlags(enabled = next.adBlockEnabled, antiRedirect = next.antiRedirectEnabled)
+        persistAsync()
     }
 
     fun setAntiRedirectEnabled(enabled: Boolean) {
-        updateConfig(_config.value.copy(antiRedirectEnabled = enabled))
+        val next = updateState { it.copy(antiRedirectEnabled = enabled) }
+        AdBlocker.setFlags(enabled = next.adBlockEnabled, antiRedirect = next.antiRedirectEnabled)
+        persistAsync()
     }
 
     fun setHttpsOnlyEnabled(enabled: Boolean) {
-        updateConfig(_config.value.copy(httpsOnlyEnabled = enabled))
+        val next = updateState { it.copy(httpsOnlyEnabled = enabled) }
+        HttpsOnlyGuard.enabled = next.httpsOnlyEnabled
+        persistAsync()
     }
 
-    fun toggleList(id: String) {
-        val next = _config.value.lists.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }
-        updateConfig(_config.value.copy(lists = next))
+    /**
+     * Toggles a filter list immediately in UI state and rebuilds the filter sets on Dispatchers.IO.
+     * Returns true if the list was just enabled and has never been downloaded yet (lastUpdatedMs == 0L).
+     */
+    fun toggleList(id: String): Boolean {
+        var needsDownload = false
+        updateState { cur ->
+            val nextLists = cur.lists.map { src ->
+                if (src.id == id) {
+                    val nowEnabled = !src.enabled
+                    if (nowEnabled && src.lastUpdatedMs == 0L) needsDownload = true
+                    src.copy(enabled = nowEnabled)
+                } else src
+            }
+            cur.copy(lists = nextLists)
+        }
+        rebuildAndPersistAsync()
+        return needsDownload
     }
 
     fun addCustomList(name: String, url: String): String {
-        val cleanUrl = url.trim().let { if (it.contains("://")) it else "https://$it" }
+        val raw = url.trim()
+        if (raw.isEmpty()) return ""
+        val cleanUrl = if (raw.contains("://")) raw else "https://$raw"
+        val parsed = runCatching { Uri.parse(cleanUrl) }.getOrNull() ?: return ""
+        val scheme = parsed.scheme?.lowercase().orEmpty()
+        if ((scheme != "http" && scheme != "https") || parsed.host.isNullOrBlank()) return ""
+        if (_config.value.lists.any { it.url.equals(cleanUrl, ignoreCase = true) }) return ""
+
         val id = "custom_${System.currentTimeMillis()}"
         val cleanName = name.trim().ifBlank { cleanUrl.substringAfterLast('/').ifBlank { "Filtro personalizado" } }
         val item = FilterListSource(id = id, name = cleanName, url = cleanUrl, enabled = true, custom = true)
-        updateConfig(_config.value.copy(lists = _config.value.lists + item))
+        updateState { it.copy(lists = it.lists + item) }
+        persistAsync()
         return id
     }
 
     fun removeCustomList(id: String) {
-        File(filtersDir, "$id.txt").delete()
-        val next = _config.value.lists.filterNot { it.id == id && it.custom }
-        updateConfig(_config.value.copy(lists = next))
+        updateState { cur -> cur.copy(lists = cur.lists.filterNot { it.id == id && it.custom }) }
+        ioScope.launch {
+            runCatching { File(filtersDir, "$id.txt").delete() }
+            rebuildAndPersistBlocking()
+        }
     }
 
     fun addWhitelist(domain: String) {
         val clean = domain.trim().lowercase().removePrefix("https://").removePrefix("http://")
             .substringBefore('/').removePrefix("www.")
         if (clean.isEmpty()) return
-        updateConfig(_config.value.copy(whitelist = _config.value.whitelist + clean))
+        val next = updateState { it.copy(whitelist = it.whitelist + clean) }
+        AdBlocker.setWhitelist(next.whitelist)
+        persistAsync()
     }
 
     fun removeWhitelist(domain: String) {
-        updateConfig(_config.value.copy(whitelist = _config.value.whitelist - domain))
+        val next = updateState { it.copy(whitelist = it.whitelist - domain) }
+        AdBlocker.setWhitelist(next.whitelist)
+        persistAsync()
     }
 
     suspend fun updateAllEnabled(): Int = withContext(Dispatchers.IO) {
         val snapshot = _config.value.lists.filter { it.enabled }
-        val updatedById = HashMap<String, FilterListSource>()
-        for (src in snapshot) {
-            val downloaded = downloadAndParse(src)
-            if (downloaded != null) {
-                updatedById[src.id] = downloaded
-            }
+        val updatedById = coroutineScope {
+            snapshot.map { src ->
+                async(Dispatchers.IO) { src.id to downloadAndParse(src) }
+            }.awaitAll()
+                .mapNotNull { (id, dl) -> if (dl != null) id to dl else null }
+                .toMap()
         }
         if (updatedById.isNotEmpty()) {
-            synchronized(configLock) {
-                val merged = _config.value.lists.map { cur ->
-                    val dl = updatedById[cur.id]
-                    if (dl != null) cur.copy(lastUpdatedMs = dl.lastUpdatedMs, sizeBytes = dl.sizeBytes, ruleCount = dl.ruleCount)
-                    else cur
+            updateState { cur ->
+                val merged = cur.lists.map { item ->
+                    val dl = updatedById[item.id]
+                    if (dl != null) item.copy(lastUpdatedMs = dl.lastUpdatedMs, sizeBytes = dl.sizeBytes, ruleCount = dl.ruleCount)
+                    else item
                 }
-                updateConfigLocked(_config.value.copy(lists = merged))
+                cur.copy(lists = merged)
             }
+            rebuildAndPersistBlocking()
         }
         needsMigrationRefresh = false
         updatedById.size
@@ -109,37 +166,46 @@ class ShieldRepository(context: Context) {
     suspend fun updateSingle(id: String): Boolean = withContext(Dispatchers.IO) {
         val src = _config.value.lists.firstOrNull { it.id == id } ?: return@withContext false
         val downloaded = downloadAndParse(src) ?: return@withContext false
-        synchronized(configLock) {
-            val merged = _config.value.lists.map { cur ->
-                if (cur.id == id) cur.copy(lastUpdatedMs = downloaded.lastUpdatedMs, sizeBytes = downloaded.sizeBytes, ruleCount = downloaded.ruleCount)
-                else cur
+        updateState { cur ->
+            val merged = cur.lists.map { item ->
+                if (item.id == id) item.copy(lastUpdatedMs = downloaded.lastUpdatedMs, sizeBytes = downloaded.sizeBytes, ruleCount = downloaded.ruleCount)
+                else item
             }
-            updateConfigLocked(_config.value.copy(lists = merged))
+            cur.copy(lists = merged)
         }
+        rebuildAndPersistBlocking()
         true
     }
 
     private fun downloadAndParse(src: FilterListSource): FilterListSource? {
         return try {
-            val req = Request.Builder().url(src.url).header("User-Agent", "NavegadorBro/2.1").build()
+            val req = Request.Builder().url(src.url).header("User-Agent", "NavegadorBro/2.2").build()
             val body = http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
+                if (!resp.isSuccessful) {
+                    Log.w(TAG, "Filter list ${src.id} HTTP ${resp.code}")
+                    return null
+                }
                 resp.body?.string().orEmpty()
             }
             if (body.length < 20) return null
             val (globalHosts, thirdPartyHosts) = parseFilterList(body)
             val file = File(filtersDir, "${src.id}.txt")
-            val lines = ArrayList<String>(globalHosts.size + thirdPartyHosts.size).apply {
-                addAll(globalHosts)
-                thirdPartyHosts.forEach { add("3p:$it") }
+            val tmp = File(filtersDir, "${src.id}.tmp")
+            tmp.bufferedWriter().use { w ->
+                globalHosts.forEach { w.append(it).append('\n') }
+                thirdPartyHosts.forEach { w.append("3p:").append(it).append('\n') }
             }
-            file.writeText(lines.joinToString("\n"))
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
             src.copy(
                 lastUpdatedMs = System.currentTimeMillis(),
                 sizeBytes = body.toByteArray().size.toLong(),
                 ruleCount = globalHosts.size + thirdPartyHosts.size,
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to update filter list ${src.id}: ${e.message}")
             null
         }
     }
@@ -201,20 +267,22 @@ class ShieldRepository(context: Context) {
         return globalHosts to thirdPartyHosts
     }
 
-    private fun migrateOrRebuild(cfg: ShieldConfig): ShieldConfig = synchronized(configLock) {
+    private fun migrateOrRebuildLocked(): Boolean = synchronized(ioLock) {
+        val cfg = _config.value
         if (cfg.filterFormatVersion < ShieldConfig.CURRENT_FILTER_FORMAT_VERSION) {
             val hadCached = filtersDir.listFiles()?.any { it.extension == "txt" } == true
             filtersDir.listFiles()?.forEach { if (it.extension == "txt") it.delete() }
-            val migratedLists = cfg.lists.map { it.copy(lastUpdatedMs = 0L, sizeBytes = 0L, ruleCount = 0) }
-            val migrated = cfg.copy(
-                lists = migratedLists,
-                filterFormatVersion = ShieldConfig.CURRENT_FILTER_FORMAT_VERSION,
-            )
-            val total = rebuildAdBlocker(migrated)
-            val finalCfg = migrated.copy(totalActiveRules = total)
-            persistConfig(finalCfg)
+            val migrated = updateState { cur ->
+                cur.copy(
+                    lists = cur.lists.map { it.copy(lastUpdatedMs = 0L, sizeBytes = 0L, ruleCount = 0) },
+                    filterFormatVersion = ShieldConfig.CURRENT_FILTER_FORMAT_VERSION,
+                )
+            }
+            val total = rebuildFilterSets(migrated)
+            val finalCfg = updateState { it.copy(totalActiveRules = total) }
+            persistConfigLocked(finalCfg)
             needsMigrationRefresh = hadCached
-            return@synchronized finalCfg
+            return@synchronized hadCached
         }
         var missingCache = false
         val syncedLists = cfg.lists.map { src ->
@@ -223,71 +291,94 @@ class ShieldRepository(context: Context) {
                 src.copy(lastUpdatedMs = 0L, sizeBytes = 0L, ruleCount = 0)
             } else src
         }
-        val effective = if (missingCache) cfg.copy(lists = syncedLists) else cfg
-        val total = rebuildAdBlocker(effective)
-        val finalCfg = effective.copy(totalActiveRules = total)
+        val effective = if (missingCache) updateState { it.copy(lists = syncedLists) } else cfg
+        val total = rebuildFilterSets(effective)
+        val finalCfg = updateState { it.copy(totalActiveRules = total) }
         if (missingCache) {
-            persistConfig(finalCfg)
+            persistConfigLocked(finalCfg)
             needsMigrationRefresh = true
         }
-        finalCfg
+        missingCache
     }
 
-    private fun updateConfig(cfg: ShieldConfig) = synchronized(configLock) {
-        updateConfigLocked(cfg)
+    private fun updateState(transform: (ShieldConfig) -> ShieldConfig): ShieldConfig {
+        var result: ShieldConfig = _config.value
+        _config.update { cur ->
+            transform(cur).also { result = it }
+        }
+        return result
     }
 
-    private fun updateConfigLocked(cfg: ShieldConfig) {
-        val total = rebuildAdBlocker(cfg)
-        val finalCfg = cfg.copy(totalActiveRules = total)
-        _config.value = finalCfg
-        persistConfig(finalCfg)
+    private fun applyRuntimeFlags(cfg: ShieldConfig) {
+        HttpsOnlyGuard.enabled = cfg.httpsOnlyEnabled
+        AdBlocker.setFlags(enabled = cfg.adBlockEnabled, antiRedirect = cfg.antiRedirectEnabled)
+        AdBlocker.setWhitelist(cfg.whitelist)
     }
 
-    private fun persistConfig(cfg: ShieldConfig) {
+    private fun persistAsync() {
+        ioScope.launch {
+            synchronized(ioLock) {
+                persistConfigLocked(_config.value)
+            }
+        }
+    }
+
+    private fun rebuildAndPersistAsync() {
+        ioScope.launch { rebuildAndPersistBlocking() }
+    }
+
+    private fun rebuildAndPersistBlocking() = synchronized(ioLock) {
+        val total = rebuildFilterSets(_config.value)
+        val finalCfg = updateState { it.copy(totalActiveRules = total) }
+        persistConfigLocked(finalCfg)
+    }
+
+    private fun persistConfigLocked(cfg: ShieldConfig) {
         try {
+            val json = cfg.toJson().toString()
             val tmp = File(configFile.parentFile, "bro_shield.tmp")
-            tmp.writeText(cfg.toJson().toString())
-            if (!tmp.renameTo(configFile)) configFile.writeText(cfg.toJson().toString())
-        } catch (_: Exception) {}
+            tmp.writeText(json)
+            if (!tmp.renameTo(configFile)) configFile.writeText(json)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist shield config: ${e.message}")
+        }
     }
 
-    private fun rebuildAdBlocker(cfg: ShieldConfig): Int {
+    private fun rebuildFilterSets(cfg: ShieldConfig): Int {
         val combined = HashSet<String>(8192)
         val thirdParty = HashSet<String>(2048)
         cfg.lists.filter { it.enabled }.forEach { src ->
             val f = File(filtersDir, "${src.id}.txt")
             if (f.exists()) {
                 try {
-                    f.forEachLine { line ->
-                        if (line.startsWith("3p:")) {
-                            val h = line.substring(3)
-                            if (HOST_REGEX.matches(h)) thirdParty.add(h)
-                        } else if (line.isNotEmpty() && HOST_REGEX.matches(line)) {
-                            combined.add(line)
+                    f.bufferedReader().useLines { seq ->
+                        seq.forEach { line ->
+                            if (line.startsWith("3p:")) {
+                                val h = line.substring(3)
+                                if (h.isNotEmpty()) thirdParty.add(h)
+                            } else if (line.isNotEmpty()) {
+                                combined.add(line)
+                            }
                         }
                     }
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed reading filter cache ${src.id}: ${e.message}")
+                }
             }
         }
-        com.DanyMax.navegador.bro.browser.HttpsOnlyGuard.enabled = cfg.httpsOnlyEnabled
-        AdBlocker.configure(
-            enabled = cfg.adBlockEnabled,
-            antiRedirect = cfg.antiRedirectEnabled,
-            extraHosts = combined,
-            whitelist = cfg.whitelist,
-            thirdPartyHosts = thirdParty,
-        )
+        AdBlocker.setFilterSets(extraHosts = combined, thirdPartyHosts = thirdParty)
         return AdBlocker.activeRuleCount()
     }
 
     private fun loadConfig(): ShieldConfig = try {
         if (configFile.exists()) ShieldConfig.fromJson(JSONObject(configFile.readText())) else ShieldConfig()
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w(TAG, "Failed to load shield config, using defaults: ${e.message}")
         ShieldConfig()
     }
 
     companion object {
+        private const val TAG = "ShieldRepo"
         private val HOST_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
         private val PURE_3P_OPTS = hashSetOf("third-party", "3p")
         private val PURE_GLOBAL_OPTS = hashSetOf("all", "document", "popup")

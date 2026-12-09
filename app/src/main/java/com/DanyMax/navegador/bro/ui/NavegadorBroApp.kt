@@ -510,6 +510,7 @@ fun NavegadorBroApp(
                                     false
                                 }
                             },
+                            pullToRefreshEnabled = !isInPipMode && customVideoView == null,
                             modifier = Modifier.fillMaxSize(),
                         )
                         if (!isInPipMode && (blockedRedirectUrl != null || httpsFallbackUrl != null)) {
@@ -716,7 +717,10 @@ fun NavegadorBroApp(
                     config = shieldConfig,
                     currentSiteHost = activeTab?.takeUnless { it.isBroAi }?.host?.removePrefix("www.").orEmpty(),
                     onBack = { showShield = false },
-                    onToggleAdBlock = { shieldRepo.setAdBlockEnabled(it) },
+                    onToggleAdBlock = {
+                        shieldRepo.setAdBlockEnabled(it)
+                        if (activeTab != null && !activeTab.isBroAi) controller.reload()
+                    },
                     onToggleAntiRedirect = { shieldRepo.setAntiRedirectEnabled(it) },
                     onToggleHttpsOnly = { shieldRepo.setHttpsOnlyEnabled(it) },
                     onOpenFilters = { showShieldFilters = true },
@@ -725,12 +729,18 @@ fun NavegadorBroApp(
                         Toast.makeText(ctx, BroI18n.tr("Añadido a lista blanca", "Added to whitelist"), Toast.LENGTH_SHORT).show()
                         val cleanDomain = domain.trim().lowercase().removePrefix("https://").removePrefix("http://")
                             .substringBefore('/').removePrefix("www.")
-                        val curHost = activeTab?.host?.removePrefix("www.").orEmpty().lowercase()
+                        val curHost = activeTab?.takeUnless { it.isBroAi }?.host?.removePrefix("www.").orEmpty().lowercase()
                         if (curHost.isNotEmpty() && cleanDomain.isNotEmpty() && (curHost == cleanDomain || curHost.endsWith(".$cleanDomain"))) {
                             controller.reload()
                         }
                     },
-                    onRemoveWhitelist = { shieldRepo.removeWhitelist(it) },
+                    onRemoveWhitelist = { domain ->
+                        shieldRepo.removeWhitelist(domain)
+                        val curHost = activeTab?.takeUnless { it.isBroAi }?.host?.removePrefix("www.").orEmpty().lowercase()
+                        if (curHost.isNotEmpty() && (curHost == domain || curHost.endsWith(".$domain"))) {
+                            controller.reload()
+                        }
+                    },
                 )
             }
             AnimatedVisibility(showShieldFilters, enter = slideInVertically { it / 5 } + fadeIn(), exit = slideOutVertically { it / 5 } + fadeOut()) {
@@ -748,19 +758,39 @@ fun NavegadorBroApp(
                             }
                         }
                     },
-                    onToggleList = { shieldRepo.toggleList(it) },
+                    onToggleList = { id ->
+                        val needsDownload = shieldRepo.toggleList(id)
+                        if (needsDownload && !updatingFilters) {
+                            updatingFilters = true
+                            scope.launch {
+                                val ok = shieldRepo.updateSingle(id)
+                                updatingFilters = false
+                                if (ok) {
+                                    Toast.makeText(ctx, BroI18n.tr("Filtro descargado", "Filter downloaded"), Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    },
                     onAddCustomList = { name, url ->
                         val id = shieldRepo.addCustomList(name, url)
-                        updatingFilters = true
-                        scope.launch {
-                            val ok = shieldRepo.updateSingle(id)
-                            updatingFilters = false
+                        if (id.isEmpty()) {
                             Toast.makeText(
                                 ctx,
-                                if (ok) BroI18n.tr("Filtro descargado", "Filter downloaded")
-                                else BroI18n.tr("No se pudo descargar el filtro", "Could not download filter"),
+                                BroI18n.tr("URL inválida o ya añadida", "Invalid or duplicate URL", "URL invalide ou déjà ajoutée"),
                                 Toast.LENGTH_SHORT,
                             ).show()
+                        } else if (!updatingFilters) {
+                            updatingFilters = true
+                            scope.launch {
+                                val ok = shieldRepo.updateSingle(id)
+                                updatingFilters = false
+                                Toast.makeText(
+                                    ctx,
+                                    if (ok) BroI18n.tr("Filtro descargado", "Filter downloaded")
+                                    else BroI18n.tr("No se pudo descargar el filtro", "Could not download filter"),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
                         }
                     },
                     onRemoveCustomList = { shieldRepo.removeCustomList(it) },

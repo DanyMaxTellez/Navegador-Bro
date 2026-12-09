@@ -49,10 +49,15 @@ object HttpsOnlyGuard {
         ""
     }
 
-    private fun isLocalHost(host: String): Boolean =
-        host == "localhost" ||
-            host.startsWith("127.") ||
-            host.startsWith("10.") ||
-            host.startsWith("192.168.") ||
-            host.endsWith(".local")
+    private fun isLocalHost(host: String): Boolean {
+        if (host == "localhost" || host == "::1" || host == "[::1]" ||
+            host.startsWith("127.") || host.startsWith("10.") ||
+            host.startsWith("192.168.") || host.endsWith(".local")
+        ) return true
+        if (host.startsWith("172.")) {
+            val secondOctet = host.substring(4).substringBefore('.').toIntOrNull()
+            if (secondOctet != null && secondOctet in 16..31) return true
+        }
+        return false
+    }
 }
