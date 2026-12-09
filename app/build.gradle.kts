@@ -29,8 +29,8 @@ android {
         applicationId = "com.DanyMax.navegador.bro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.2.1"
+        versionCode = 17
+        versionName = "2.2.2"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -96,4 +96,5 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta2")
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

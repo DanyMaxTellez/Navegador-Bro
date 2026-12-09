@@ -587,6 +587,7 @@ fun NavegadorBroApp(
                     desktopMode = activeTab.desktopMode,
                     darkWebMode = activeTab.darkWebMode,
                     onDismiss = { showPageMenu = false },
+                    onReload = { controller.reload() },
                     onOpenWithBroAi = {
                         scope.launch {
                             broAiPageContext = com.DanyMax.navegador.bro.ai.BroPageExtractor.extract(
@@ -594,6 +595,21 @@ fun NavegadorBroApp(
                             )
                             controller.openBroAiTab()
                         }
+                    },
+                    onOpenWithGemini = {
+                        val cleanUrl = com.DanyMax.navegador.bro.browser.TrackingCleaner.cleanUrl(activeTab.url)
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", cleanUrl))
+                        controller.openInGeminiWithUrl(cleanUrl)
+                        Toast.makeText(
+                            ctx,
+                            BroI18n.tr(
+                                "Abriendo en Gemini · Enlace listo",
+                                "Opening in Gemini · Link ready",
+                                "Ouverture dans Gemini · Lien prêt",
+                            ),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     onTranslate = {
                         val wv = activeTab.webView

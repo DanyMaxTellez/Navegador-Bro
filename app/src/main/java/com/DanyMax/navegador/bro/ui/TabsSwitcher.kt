@@ -1,5 +1,10 @@
 package com.DanyMax.navegador.bro.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,7 +64,7 @@ fun TabsSwitcherScreen(
 ) {
     val cardHeight = 228.dp
     val step = 112.dp
-    val totalHeight = if (tabs.isEmpty()) 0.dp else cardHeight + step * (tabs.size - 1) + 120.dp
+    val totalHeight = if (tabs.isEmpty()) 0.dp else cardHeight + step * (tabs.size - 1) + 172.dp
 
     Box(
         modifier = Modifier
@@ -96,12 +100,6 @@ fun TabsSwitcherScreen(
                             .border(1.dp, Color(0xAA9333EA), RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
-                }
-                Spacer(Modifier.weight(1f))
-                if (tabs.isNotEmpty()) {
-                    IconButton(onClick = { onCloseAll(); onBack() }) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = "Close all", tint = Color(0xCCFFFFFF))
-                    }
                 }
             }
             if (tabs.isEmpty()) {
@@ -165,56 +163,88 @@ fun TabsSwitcherScreen(
                 }
             }
         }
-        Row(
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).consumeClicks(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+                .consumeClicks(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(BroDimens.CardRadius))
-                    .background(BroColors.DockGlass)
-                    .border(1.2.dp, if (incognitoMode) Color(0xAA9333EA) else BroColors.DockBorder, RoundedCornerShape(BroDimens.CardRadius))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            AnimatedVisibility(
+                visible = tabs.isNotEmpty(),
+                enter = fadeIn() + scaleIn(initialScale = 0.92f),
+                exit = fadeOut() + scaleOut(targetScale = 0.92f),
             ) {
-                Text(
-                    text = if (tabs.size == 1) {
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("1 pestaña", "1 tab", "1 onglet")
-                    } else {
-                        com.DanyMax.navegador.bro.i18n.BroI18n.tr("${tabs.size} pestañas", "${tabs.size} tabs", "${tabs.size} onglets")
-                    },
-                    color = Color.White,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Box(
+                    modifier = Modifier
+                        .shadow(6.dp, RoundedCornerShape(999.dp))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xD91A2538))
+                        .border(1.dp, Color(0x4DFFFFFF), RoundedCornerShape(999.dp))
+                        .clickable { onCloseAll(); onBack() }
+                        .padding(horizontal = 22.dp, vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Cerrar todo", "Close all", "Tout fermer"),
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .shadow(if (incognitoMode) 10.dp else 4.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(if (incognitoMode) Color(0xFF9333EA) else BroColors.DockGlass)
-                    .border(1.5.dp, if (incognitoMode) Color(0xFFE9D5FF) else BroColors.DockBorder, CircleShape)
-                    .clickable(onClick = onToggleIncognito),
-                contentAlignment = Alignment.Center,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Icon(
-                    Icons.Rounded.VisibilityOff,
-                    contentDescription = if (incognitoMode) "Desactivar modo incógnito" else "Activar modo incógnito",
-                    tint = if (incognitoMode) Color.White else Color(0xFFB7C5E3),
-                    modifier = Modifier.size(21.dp),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .shadow(8.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(if (incognitoMode) Color(0xFF7E22CE) else BroColors.AccentBlue)
-                    .clickable { onNewTab(); onBack() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Nueva pestaña", tint = Color.White)
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .shadow(if (incognitoMode) 10.dp else 4.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(if (incognitoMode) Color(0xFF9333EA) else BroColors.DockGlass)
+                        .border(1.5.dp, if (incognitoMode) Color(0xFFE9D5FF) else BroColors.DockBorder, CircleShape)
+                        .clickable(onClick = onToggleIncognito),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.VisibilityOff,
+                        contentDescription = if (incognitoMode) "Desactivar modo incógnito" else "Activar modo incógnito",
+                        tint = if (incognitoMode) Color.White else Color(0xFFB7C5E3),
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(BroDimens.CardRadius))
+                        .background(BroColors.DockGlass)
+                        .border(1.2.dp, if (incognitoMode) Color(0xAA9333EA) else BroColors.DockBorder, RoundedCornerShape(BroDimens.CardRadius))
+                        .padding(horizontal = 20.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (tabs.size == 1) {
+                            com.DanyMax.navegador.bro.i18n.BroI18n.tr("1 pestaña", "1 tab", "1 onglet")
+                        } else {
+                            com.DanyMax.navegador.bro.i18n.BroI18n.tr("${tabs.size} pestañas", "${tabs.size} tabs", "${tabs.size} onglets")
+                        },
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .shadow(8.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(if (incognitoMode) Color(0xFF7E22CE) else BroColors.AccentBlue)
+                        .clickable { onNewTab(); onBack() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Nueva pestaña", tint = Color.White)
+                }
             }
         }
     }

@@ -37,6 +37,7 @@ class BrowserTab(
     @Volatile var lastIframeUrl: String = ""
     @Volatile var awaitingInitialLoad: Boolean = !isBroAi
     @Volatile var navigationGen: Long = 0L
+    @Volatile var pendingGeminiPrefill: String? = null
     internal var snifferBridge: MediaSnifferBridge? = null
     var webView: WebView? = null
     private var defaultUa: String = ""
@@ -208,6 +209,20 @@ class BrowserController {
         }
         if (tabs.size >= 15) closeTab(0)
         val tab = BrowserTab(nextId++, BroBookmark.BRO_AI_URL, isIncognito = false, isBroAi = true)
+        tabs.add(tab)
+        activeIndex = tabs.lastIndex
+        isOnHome = false
+    }
+
+    /** Opens gemini.google.com in a new tab and queues [pageUrl] to be pre-filled in Gemini's prompt input. */
+    fun openInGeminiWithUrl(pageUrl: String) {
+        if (tabs.size >= 15) {
+            val evictIdx = tabs.indexOfFirst { !it.isBroAi }.takeIf { it >= 0 } ?: 0
+            closeTab(evictIdx)
+        }
+        val tab = BrowserTab(nextId++, BroUrls.GEMINI, isIncognito = incognitoMode).apply {
+            pendingGeminiPrefill = pageUrl
+        }
         tabs.add(tab)
         activeIndex = tabs.lastIndex
         isOnHome = false

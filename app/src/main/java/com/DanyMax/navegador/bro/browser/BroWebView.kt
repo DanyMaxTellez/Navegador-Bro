@@ -238,6 +238,57 @@ private fun createConfiguredWebView(
                 tab.applyPageModes(view)
                 CosmeticAndScriptlets.applyIfAllowed(view, tab.currentUrl)
                 tab.scanDomMedia()
+                val geminiPrefill = tab.pendingGeminiPrefill
+                if (geminiPrefill != null && !url.isNullOrBlank()) {
+                    val h = try { android.net.Uri.parse(url).host.orEmpty().lowercase() } catch (_: Exception) { "" }
+                    if (h == "gemini.google.com" || h.endsWith(".gemini.google.com")) {
+                        tab.pendingGeminiPrefill = null
+                        val quoted = org.json.JSONObject.quote("$geminiPrefill\n")
+                        val js = """
+                            (function(){
+                              var txt = $quoted;
+                              var tries = 0;
+                              var timer = setInterval(function(){
+                                tries++;
+                                var ed = document.querySelector('rich-textarea .ql-editor[contenteditable="true"]')
+                                  || document.querySelector('.ql-editor[contenteditable="true"]')
+                                  || document.querySelector('[role="textbox"][contenteditable="true"]');
+                                if (ed) {
+                                  clearInterval(timer);
+                                  try {
+                                    ed.focus();
+                                    var sel = window.getSelection();
+                                    var range = document.createRange();
+                                    range.selectNodeContents(ed);
+                                    range.collapse(false);
+                                    sel.removeAllRanges();
+                                    sel.addRange(range);
+                                    var ok = document.execCommand && document.execCommand('insertText', false, txt);
+                                    if (!ok || (ed.textContent || '').trim().length === 0) {
+                                      ed.innerHTML = '';
+                                      var p1 = document.createElement('p');
+                                      p1.textContent = txt.trim();
+                                      var p2 = document.createElement('p');
+                                      p2.appendChild(document.createElement('br'));
+                                      ed.appendChild(p1);
+                                      ed.appendChild(p2);
+                                      ed.dispatchEvent(new Event('input', { bubbles: true }));
+                                      var r2 = document.createRange();
+                                      r2.setStart(p2, 0);
+                                      r2.collapse(true);
+                                      sel.removeAllRanges();
+                                      sel.addRange(r2);
+                                    }
+                                  } catch(_) {}
+                                } else if (tries >= 24) {
+                                  clearInterval(timer);
+                                }
+                              }, 350);
+                            })();
+                        """.trimIndent()
+                        view?.evaluateJavascript(js, null)
+                    }
+                }
             }
         }
 

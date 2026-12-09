@@ -19,7 +19,6 @@ import com.DanyMax.navegador.bro.browser.BrowserController
 import com.DanyMax.navegador.bro.data.BookmarksRepository
 import com.DanyMax.navegador.bro.data.WeatherService
 import com.DanyMax.navegador.bro.downloads.DownloadRepository
-import com.DanyMax.navegador.bro.theme.BroUrls
 import com.DanyMax.navegador.bro.theme.NavegadorBroTheme
 import com.DanyMax.navegador.bro.ui.NavegadorBroApp
 
@@ -140,6 +139,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchGoogleLens() {
-        controller.openUrl(BroUrls.LENS_WEB, forceNewTab = true, desktopMode = true)
+        val options = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+            .enableAutoZoom()
+            .build()
+        val scanner = com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(this, options)
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue?.trim().orEmpty()
+                if (raw.isNotEmpty()) {
+                    controller.openUrl(raw, forceNewTab = true)
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(
+                    this,
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Escáner QR no disponible en este momento",
+                        "QR scanner unavailable right now",
+                        "Scanner QR indisponible pour le moment",
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
     }
 }

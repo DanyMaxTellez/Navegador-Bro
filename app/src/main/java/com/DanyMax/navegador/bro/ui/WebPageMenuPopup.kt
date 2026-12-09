@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.HorizontalDivider
@@ -42,11 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
+import com.DanyMax.navegador.bro.R
 import com.DanyMax.navegador.bro.theme.BroColors
 
 /**
@@ -61,7 +64,9 @@ fun WebPageMenuPopup(
     desktopMode: Boolean,
     darkWebMode: Boolean,
     onDismiss: () -> Unit,
+    onReload: () -> Unit,
     onOpenWithBroAi: () -> Unit,
+    onOpenWithGemini: () -> Unit,
     onTranslate: () -> Unit,
     onToggleReader: () -> Unit,
     onFindInPage: () -> Unit,
@@ -127,7 +132,9 @@ fun WebPageMenuPopup(
             }
             HorizontalDivider(color = BroColors.DockBorder, thickness = 1.dp)
             Spacer(Modifier.height(4.dp))
+            ContextRow(Icons.Rounded.Refresh, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Recargar página", "Reload page", "Actualiser la page"), active = false) { onDismiss(); onReload() }
             ContextRow(Icons.Rounded.AutoAwesome, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Abrir con Bro AI", "Open with Bro AI", "Ouvrir avec Bro AI"), active = false) { onDismiss(); onOpenWithBroAi() }
+            ContextDrawableRow(R.drawable.ic_google_gemini, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Abrir con Gemini", "Open with Gemini", "Ouvrir avec Gemini")) { onDismiss(); onOpenWithGemini() }
             ContextRow(Icons.Rounded.Translate, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Traducir página", "Translate page", "Traduire la page"), active = false) { onDismiss(); onTranslate() }
             ContextRow(Icons.AutoMirrored.Rounded.MenuBook, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Modo lectura", "Reader mode", "Mode lecture"), active = readerMode) { onDismiss(); onToggleReader() }
             ContextRow(Icons.Rounded.FindInPage, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Buscar en la página", "Find in page", "Rechercher dans la page"), active = false) { onDismiss(); onFindInPage() }
@@ -156,5 +163,24 @@ private fun ContextRow(icon: ImageVector, label: String, active: Boolean, onClic
         if (active) {
             Text("ON", color = Color(0xFF22D3EE), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
         }
+    }
+}
+
+@Composable
+private fun ContextDrawableRow(resId: Int, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.Image(
+            painter = painterResource(resId),
+            contentDescription = label,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
     }
 }

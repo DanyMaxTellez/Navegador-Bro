@@ -140,7 +140,7 @@ fun DockSearchBar(
             }
             IconBtn(R.drawable.ic_dock_mic, "Voz", 22.dp, onVoiceSearch)
             IconBtn(R.drawable.ic_google_gemini, "Gemini", 21.dp, onGemini)
-            IconBtn(R.drawable.ic_google_lens, "Google Lens", 21.dp, onLens)
+            IconBtn(R.drawable.ic_dock_qr, BroI18n.tr("Escanear QR", "Scan QR", "Scanner QR"), 21.dp, onLens)
         }
     }
 }
