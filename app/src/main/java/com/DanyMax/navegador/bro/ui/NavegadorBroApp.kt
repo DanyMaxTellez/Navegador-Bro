@@ -274,6 +274,13 @@ fun NavegadorBroApp(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(allBookmarks) {
+        val hosts = allBookmarks.mapNotNull { bm -> bm.host.takeIf { it.isNotEmpty() } }
+        if (hosts.isNotEmpty()) {
+            com.DanyMax.navegador.bro.data.FaviconCache.preloadAll(ctx, hosts)
+        }
+    }
+
     androidx.compose.runtime.LaunchedEffect(activeTab?.id) {
         showFindInPage = false
         showMedia = false

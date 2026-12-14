@@ -140,12 +140,13 @@ fun BookmarkTile(
                         .padding(5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val bmp = favicon
-                    if (bmp != null) {
+                    val icon = favicon
+                    if (icon != null) {
                         Image(
-                            bitmap = bmp.asImageBitmap(),
+                            bitmap = icon.bitmap.asImageBitmap(),
                             contentDescription = bookmark.title,
                             contentScale = ContentScale.Fit,
+                            colorFilter = if (icon.isLightOnTransparent) androidx.compose.ui.graphics.ColorFilter.tint(bg) else null,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
