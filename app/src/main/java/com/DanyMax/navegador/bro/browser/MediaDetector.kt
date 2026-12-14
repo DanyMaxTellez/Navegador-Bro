@@ -16,6 +16,7 @@ data class DetectedMedia(
     val origin: String = "",
     val subtitle: String = "",
     val extraHeaders: Map<String, String> = emptyMap(),
+    val thumbnailUrl: String = "",
 )
 
 object MediaDetector {
@@ -24,28 +25,33 @@ object MediaDetector {
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif")
     private val GENERIC_NAMES = setOf("master", "index", "playlist", "chunklist", "video", "stream", "manifest")
 
-    /** Lightweight DOM scanner returning JSON array of videos, audio, and non-icon images with dimensions. */
+    /** Lightweight DOM scanner returning JSON array of videos (with poster), audio, non-icon images, and page poster metadata. */
     const val DOM_SCAN_JS = """
         (function(){
           try {
             var out = [], seen = {};
-            function push(u, k, w, h) {
+            var metaImg = document.querySelector('meta[property="og:image"],meta[name="twitter:image"],meta[property="og:image:secure_url"]');
+            var pagePoster = (metaImg && metaImg.content && metaImg.content.indexOf('http') === 0) ? metaImg.content : '';
+            function push(u, k, w, h, p) {
               if (!u || u.indexOf('http') !== 0 || seen[u]) return;
               seen[u] = 1;
-              out.push({u: u, k: k, w: w || 0, h: h || 0});
+              out.push({u: u, k: k, w: w || 0, h: h || 0, p: p || ''});
             }
             document.querySelectorAll('video').forEach(function(v){
               var w = v.videoWidth || 0, h = v.videoHeight || 0;
-              push(v.currentSrc || v.src, 'v', w, h);
-              v.querySelectorAll('source').forEach(function(s){ push(s.src, 'v', w, h); });
+              var p = (v.poster && v.poster.indexOf('http') === 0) ? v.poster : pagePoster;
+              if (!pagePoster && p) pagePoster = p;
+              push(v.currentSrc || v.src, 'v', w, h, p);
+              v.querySelectorAll('source').forEach(function(s){ push(s.src, 'v', w, h, p); });
             });
+            if (pagePoster) out.push({u: pagePoster, k: 'meta', w: 0, h: 0, p: pagePoster});
             document.querySelectorAll('audio').forEach(function(a){
-              push(a.currentSrc || a.src, 'a', 0, 0);
-              a.querySelectorAll('source').forEach(function(s){ push(s.src, 'a', 0, 0); });
+              push(a.currentSrc || a.src, 'a', 0, 0, '');
+              a.querySelectorAll('source').forEach(function(s){ push(s.src, 'a', 0, 0, ''); });
             });
             document.querySelectorAll('img').forEach(function(i){
               var w = i.naturalWidth || 0, h = i.naturalHeight || 0;
-              if (w >= 180 || h >= 180) push(i.currentSrc || i.src, 'i', w, h);
+              if (w >= 180 || h >= 180) push(i.currentSrc || i.src, 'i', w, h, '');
             });
             return JSON.stringify(out);
           } catch(e) { return '[]'; }
@@ -88,6 +94,27 @@ object MediaDetector {
         )
     }
 
+    /** Extracts the page-level poster (og:image / video poster) from a DOM_SCAN_JS result, if any. */
+    fun extractPagePoster(rawJsResult: String?): String {
+        if (rawJsResult.isNullOrBlank() || rawJsResult == "null") return ""
+        return try {
+            val unquoted = if (rawJsResult.startsWith("\"") && rawJsResult.endsWith("\"")) {
+                org.json.JSONTokener(rawJsResult).nextValue() as? String ?: return ""
+            } else rawJsResult
+            val arr = JSONArray(unquoted)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.optString("k") == "meta") {
+                    val p = o.optString("p")
+                    if (p.startsWith("http")) return p
+                }
+            }
+            ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     /** Parses the JSON string returned by WebView.evaluateJavascript(DOM_SCAN_JS). */
     fun parseDomResult(rawJsResult: String?, pageUrl: String = "", pageTitle: String = ""): List<DetectedMedia> {
         if (rawJsResult.isNullOrBlank() || rawJsResult == "null") return emptyList()
@@ -100,9 +127,11 @@ object MediaDetector {
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
+                    val kRaw = o.optString("k")
+                    if (kRaw == "meta") continue
                     val url = o.optString("u")
                     if (!url.startsWith("http")) continue
-                    val k = when (o.optString("k")) {
+                    val k = when (kRaw) {
                         "v" -> MediaKind.VIDEO
                         "a" -> MediaKind.AUDIO
                         else -> MediaKind.IMAGE
@@ -112,6 +141,7 @@ object MediaDetector {
                     }
                     val rawName = extractName(url, ext)
                     val niceName = friendlyName(rawName, ext, k, pageTitle)
+                    val poster = o.optString("p").takeIf { it.startsWith("http") }.orEmpty()
                     add(
                         DetectedMedia(
                             url = url,
@@ -123,6 +153,7 @@ object MediaDetector {
                             referer = pageUrl,
                             origin = orig,
                             subtitle = if (niceName != rawName) rawName else "",
+                            thumbnailUrl = poster,
                         )
                     )
                 }

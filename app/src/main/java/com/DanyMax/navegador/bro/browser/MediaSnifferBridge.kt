@@ -33,6 +33,11 @@ class MediaSnifferBridge(private val tab: BrowserTab) {
     }
 
     @JavascriptInterface
+    fun setPullBlocked(blocked: Boolean) {
+        tab.blockPullRefreshForTouch = blocked
+    }
+
+    @JavascriptInterface
     fun onNetworkResponse(jsonPayload: String) {
         if (jsonPayload.isBlank() || jsonPayload.length > 700_000) return
         val gen = tab.navigationGen

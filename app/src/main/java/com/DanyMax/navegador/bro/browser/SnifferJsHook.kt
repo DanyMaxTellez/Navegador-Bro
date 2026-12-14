@@ -8,6 +8,52 @@ package com.DanyMax.navegador.bro.browser
 object SnifferJsHook {
     const val BRIDGE_NAME = "BroMediaBridge"
 
+    /**
+     * Standalone touchstart guard that detects inner scrollable containers, iframes, canvas/inputs,
+     * and non-zero page scrollTop so SwipeRefreshLayout never steals inner scroll gestures.
+     */
+    const val PULL_GUARD_JS = """
+(function () {
+  "use strict";
+  if (window.__broPullGuardInstalled) return;
+  window.__broPullGuardInstalled = true;
+  var bridge = window.BroMediaBridge;
+  if (!bridge || typeof bridge.setPullBlocked !== "function") return;
+
+  function isScrollableOverflow(val) {
+    return val === "auto" || val === "scroll" || val === "overlay";
+  }
+
+  function shouldBlockPull(e) {
+    try {
+      if (window !== window.top) return true;
+      if (e.touches && e.touches.length > 1) return true;
+      var root = document.scrollingElement || document.documentElement;
+      if (root && root.scrollTop > 1) return true;
+      if (window.scrollY > 1) return true;
+      var el = e.target;
+      while (el && el.nodeType === 1 && el !== root && el !== document.body && el !== document.documentElement) {
+        var tag = el.tagName;
+        if (tag === "IFRAME" || tag === "CANVAS" || tag === "TEXTAREA" || tag === "SELECT") return true;
+        if (el.isContentEditable) return true;
+        if (el.scrollTop > 0) return true;
+        if (el.scrollHeight > el.clientHeight + 4) {
+          var ov = window.getComputedStyle(el).overflowY;
+          if (isScrollableOverflow(ov)) return true;
+        }
+        el = el.parentElement;
+      }
+      if (document.body && document.body !== root && document.body.scrollTop > 1) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  document.addEventListener("touchstart", function (e) {
+    try { bridge.setPullBlocked(shouldBlockPull(e)); } catch (_) {}
+  }, { capture: true, passive: true });
+})();
+"""
+
     const val SCRIPT = """
 (function () {
   "use strict";
@@ -132,5 +178,5 @@ object SnifferJsHook {
     };
   }
 })();
-"""
+""" + PULL_GUARD_JS
 }

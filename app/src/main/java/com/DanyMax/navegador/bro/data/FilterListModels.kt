@@ -34,6 +34,7 @@ data class FilterListSource(
 }
 
 data class ShieldConfig(
+    val standardMode: Boolean = false,
     val adBlockEnabled: Boolean = true,
     val antiRedirectEnabled: Boolean = true,
     val httpsOnlyEnabled: Boolean = false,
@@ -43,6 +44,7 @@ data class ShieldConfig(
     val filterFormatVersion: Int = CURRENT_FILTER_FORMAT_VERSION,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
+        put("standardMode", standardMode)
         put("adBlock", adBlockEnabled)
         put("antiRedirect", antiRedirectEnabled)
         put("httpsOnly", httpsOnlyEnabled)
@@ -78,6 +80,7 @@ data class ShieldConfig(
                 List(lArr.length()) { FilterListSource.fromJson(lArr.getJSONObject(it)) }
             } else DEFAULT_FILTER_LISTS
             return ShieldConfig(
+                standardMode = j.optBoolean("standardMode", false),
                 adBlockEnabled = j.optBoolean("adBlock", true),
                 antiRedirectEnabled = j.optBoolean("antiRedirect", true),
                 httpsOnlyEnabled = j.optBoolean("httpsOnly", false),

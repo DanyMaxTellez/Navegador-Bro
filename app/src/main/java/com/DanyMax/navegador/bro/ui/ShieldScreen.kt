@@ -56,6 +56,7 @@ fun ShieldScreen(
     config: ShieldConfig,
     currentSiteHost: String,
     onBack: () -> Unit,
+    onToggleStandardMode: (Boolean) -> Unit,
     onToggleAdBlock: (Boolean) -> Unit,
     onToggleAntiRedirect: (Boolean) -> Unit,
     onToggleHttpsOnly: (Boolean) -> Unit,
@@ -81,7 +82,12 @@ fun ShieldScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Icon(Icons.Rounded.Shield, contentDescription = null, tint = Color(0xFF34D399), modifier = Modifier.size(22.dp))
+            Icon(
+                Icons.Rounded.Shield,
+                contentDescription = null,
+                tint = if (config.standardMode) Color(0xFFF59E0B) else Color(0xFF34D399),
+                modifier = Modifier.size(22.dp),
+            )
             Spacer(Modifier.width(8.dp))
             Text(com.DanyMax.navegador.bro.i18n.BroI18n.tr("Escudo Web", "Web Shield", "Bouclier Web"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
         }
@@ -93,8 +99,34 @@ fun ShieldScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ToggleCard(
+                title = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Modo navegador estándar", "Standard browser mode", "Mode navigateur standard"),
+                subtitle = if (config.standardMode) {
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Activo · Todas las protecciones extra están desactivadas para máxima compatibilidad",
+                        "Active · All extra protections are off for maximum compatibility",
+                        "Actif · Toutes les protections supplémentaires sont désactivées",
+                    )
+                } else {
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "Desactiva todo el escudo de golpe (anuncios, anti-redirecciones, HTTPS y limpieza de enlaces)",
+                        "Turn off all extra protections at once (ads, anti-redirect, HTTPS-only & link cleaner)",
+                        "Désactive toutes les protections d'un coup (pubs, anti-redirection, HTTPS et liens)",
+                    )
+                },
+                checked = config.standardMode,
+                onCheckedChange = onToggleStandardMode,
+                accentColor = Color(0xFFF59E0B),
+                highlightBorder = config.standardMode,
+            )
+            ToggleCard(
                 title = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Bloquear anuncios y rastreadores", "Block ads & trackers", "Bloquer pubs et traqueurs"),
-                subtitle = if (config.adBlockEnabled) {
+                subtitle = if (config.standardMode) {
+                    com.DanyMax.navegador.bro.i18n.BroI18n.tr(
+                        "En pausa por Modo navegador estándar",
+                        "Paused by Standard browser mode",
+                        "En pause (Mode standard)",
+                    )
+                } else if (config.adBlockEnabled) {
                     com.DanyMax.navegador.bro.i18n.BroI18n.tr(
                         "${config.totalActiveRules} dominios bloqueados activos",
                         "${config.totalActiveRules} active blocked domains",
@@ -107,8 +139,9 @@ fun ShieldScreen(
                         "Désactivé · ${config.totalActiveRules} domaines en pause",
                     )
                 },
-                checked = config.adBlockEnabled,
+                checked = !config.standardMode && config.adBlockEnabled,
                 onCheckedChange = onToggleAdBlock,
+                enabled = !config.standardMode,
             )
             ToggleCard(
                 title = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Escudo Anti-redirecciones", "Anti-Redirect Shield", "Bouclier Anti-redirection"),
@@ -117,8 +150,9 @@ fun ShieldScreen(
                     "Prevents sites from redirecting you without permission and blocks ad redirects",
                     "Empêche les redirections forcées et bloque les redirections publicitaires",
                 ),
-                checked = config.antiRedirectEnabled,
+                checked = !config.standardMode && config.antiRedirectEnabled,
                 onCheckedChange = onToggleAntiRedirect,
+                enabled = !config.standardMode,
             )
             ToggleCard(
                 title = com.DanyMax.navegador.bro.i18n.BroI18n.tr("Modo solo HTTPS", "HTTPS-Only Mode", "Mode HTTPS uniquement"),
@@ -127,8 +161,9 @@ fun ShieldScreen(
                     "Automatically upgrades HTTP links to secure HTTPS (with fallback option if unavailable)",
                     "Passe automatiquement les liens HTTP en HTTPS sécurisé (avec option d'exception)",
                 ),
-                checked = config.httpsOnlyEnabled,
+                checked = !config.standardMode && config.httpsOnlyEnabled,
                 onCheckedChange = onToggleHttpsOnly,
+                enabled = !config.standardMode,
             )
             val activeLists = config.lists.count { it.enabled }
             val downloadedLists = config.lists.count { it.enabled && it.lastUpdatedMs > 0L }
@@ -243,25 +278,39 @@ fun ShieldScreen(
 }
 
 @Composable
-private fun ToggleCard(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun ToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    accentColor: Color = BroColors.AccentBlue,
+    highlightBorder: Boolean = false,
+) {
+    val contentAlpha = if (enabled) 1f else 0.48f
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(BroColors.SurfaceDark)
-            .border(1.dp, BroColors.DockBorder, RoundedCornerShape(18.dp))
+            .border(
+                width = if (highlightBorder) 1.5.dp else 1.dp,
+                color = if (highlightBorder) accentColor.copy(alpha = 0.7f) else BroColors.DockBorder,
+                shape = RoundedCornerShape(18.dp),
+            )
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White.copy(alpha = contentAlpha), fontSize = 15.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, color = BroColors.TextMuted, fontSize = 12.sp, lineHeight = 16.sp)
+            Text(subtitle, color = BroColors.TextMuted.copy(alpha = contentAlpha), fontSize = 12.sp, lineHeight = 16.sp)
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BroColors.AccentBlue),
+            enabled = enabled,
+            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = accentColor),
         )
     }
 }

@@ -61,21 +61,27 @@ class ShieldRepository(context: Context) {
         }
     }
 
+    fun setStandardMode(enabled: Boolean) {
+        val next = updateState { it.copy(standardMode = enabled) }
+        applyRuntimeFlags(next)
+        persistAsync()
+    }
+
     fun setAdBlockEnabled(enabled: Boolean) {
         val next = updateState { it.copy(adBlockEnabled = enabled) }
-        AdBlocker.setFlags(enabled = next.adBlockEnabled, antiRedirect = next.antiRedirectEnabled)
+        applyRuntimeFlags(next)
         persistAsync()
     }
 
     fun setAntiRedirectEnabled(enabled: Boolean) {
         val next = updateState { it.copy(antiRedirectEnabled = enabled) }
-        AdBlocker.setFlags(enabled = next.adBlockEnabled, antiRedirect = next.antiRedirectEnabled)
+        applyRuntimeFlags(next)
         persistAsync()
     }
 
     fun setHttpsOnlyEnabled(enabled: Boolean) {
         val next = updateState { it.copy(httpsOnlyEnabled = enabled) }
-        HttpsOnlyGuard.enabled = next.httpsOnlyEnabled
+        applyRuntimeFlags(next)
         persistAsync()
     }
 
@@ -310,9 +316,14 @@ class ShieldRepository(context: Context) {
     }
 
     private fun applyRuntimeFlags(cfg: ShieldConfig) {
-        HttpsOnlyGuard.enabled = cfg.httpsOnlyEnabled
-        AdBlocker.setFlags(enabled = cfg.adBlockEnabled, antiRedirect = cfg.antiRedirectEnabled)
+        val shieldActive = !cfg.standardMode
+        HttpsOnlyGuard.enabled = shieldActive && cfg.httpsOnlyEnabled
+        AdBlocker.setFlags(
+            enabled = shieldActive && cfg.adBlockEnabled,
+            antiRedirect = shieldActive && cfg.antiRedirectEnabled,
+        )
         AdBlocker.setWhitelist(cfg.whitelist)
+        com.DanyMax.navegador.bro.browser.TrackingCleaner.enabled = shieldActive
     }
 
     private fun persistAsync() {

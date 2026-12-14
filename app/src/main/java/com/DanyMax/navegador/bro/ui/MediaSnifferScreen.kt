@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,6 +58,7 @@ fun MediaSnifferScreen(
     items: List<DetectedMedia>,
     userAgent: String,
     isIncognito: Boolean = false,
+    pagePosterUrl: String = "",
     onBack: () -> Unit,
     onRescan: () -> Unit,
     onDownload: (DetectedMedia) -> Unit,
@@ -125,6 +127,9 @@ fun MediaSnifferScreen(
                     )
                 }
             } else {
+                val pageFallbackThumb = remember(items, pagePosterUrl) {
+                    pagePosterUrl.ifBlank { items.firstOrNull { it.thumbnailUrl.isNotBlank() }?.thumbnailUrl.orEmpty() }
+                }
                 LazyColumn(
                     contentPadding = PaddingValues(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -133,6 +138,9 @@ fun MediaSnifferScreen(
                     items(filtered, key = { it.url }) { media ->
                         MediaRowCard(
                             media = media,
+                            userAgent = userAgent,
+                            isIncognito = isIncognito,
+                            fallbackThumbUrl = pageFallbackThumb,
                             onPreview = { previewMedia = media },
                             onDownload = { onDownload(media) },
                         )
@@ -154,7 +162,15 @@ fun MediaSnifferScreen(
 }
 
 @Composable
-private fun MediaRowCard(media: DetectedMedia, onPreview: () -> Unit, onDownload: () -> Unit) {
+private fun MediaRowCard(
+    media: DetectedMedia,
+    userAgent: String,
+    isIncognito: Boolean,
+    fallbackThumbUrl: String,
+    onPreview: () -> Unit,
+    onDownload: () -> Unit,
+) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val shape = RoundedCornerShape(18.dp)
     val accent = when (media.kind) {
         MediaKind.VIDEO -> Color(0xFFA78BFA)
@@ -164,6 +180,23 @@ private fun MediaRowCard(media: DetectedMedia, onPreview: () -> Unit, onDownload
 
     var loadedQuality by remember(media.url) { mutableStateOf("") }
     val displayQuality = media.quality.ifBlank { loadedQuality }
+
+    var videoFrame by remember(media.url) {
+        mutableStateOf(
+            if (media.kind == MediaKind.VIDEO) com.DanyMax.navegador.bro.browser.VideoThumbnailLoader.cached(media.url) else null,
+        )
+    }
+    androidx.compose.runtime.LaunchedEffect(media.url, media.thumbnailUrl) {
+        if (media.kind == MediaKind.VIDEO && media.thumbnailUrl.isBlank() && videoFrame == null) {
+            videoFrame = com.DanyMax.navegador.bro.browser.VideoThumbnailLoader.loadFrame(ctx, media, userAgent, isIncognito)
+        }
+    }
+
+    val thumbModifier = if (media.kind == MediaKind.VIDEO) {
+        Modifier.width(72.dp).height(48.dp)
+    } else {
+        Modifier.size(48.dp)
+    }
 
     Row(
         modifier = Modifier
@@ -175,28 +208,74 @@ private fun MediaRowCard(media: DetectedMedia, onPreview: () -> Unit, onDownload
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
+            modifier = thumbModifier.clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
-            if (media.kind == MediaKind.IMAGE) {
-                SubcomposeAsyncImage(
-                    model = media.url,
-                    contentDescription = media.name,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    onSuccess = { state ->
-                        if (media.quality.isBlank()) {
-                            val d = state.result.drawable
-                            if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
-                                loadedQuality = "${d.intrinsicWidth}×${d.intrinsicHeight}"
+            when (media.kind) {
+                MediaKind.IMAGE -> {
+                    SubcomposeAsyncImage(
+                        model = media.url,
+                        contentDescription = media.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                        onSuccess = { state ->
+                            if (media.quality.isBlank()) {
+                                val d = state.result.drawable
+                                if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                                    loadedQuality = "${d.intrinsicWidth}×${d.intrinsicHeight}"
+                                }
                             }
+                        },
+                        error = { Icon(Icons.Rounded.Image, null, tint = accent) },
+                    )
+                }
+                MediaKind.VIDEO -> {
+                    val remoteThumb = media.thumbnailUrl.ifBlank { if (videoFrame == null) fallbackThumbUrl else "" }
+                    val bmp = videoFrame
+                    if (bmp != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = media.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (remoteThumb.isNotBlank()) {
+                        val req = remember(remoteThumb, userAgent, media.referer) {
+                            coil.request.ImageRequest.Builder(ctx)
+                                .data(remoteThumb)
+                                .apply {
+                                    if (userAgent.isNotBlank()) addHeader("User-Agent", userAgent)
+                                    if (media.referer.isNotBlank()) addHeader("Referer", media.referer)
+                                }
+                                .crossfade(true)
+                                .build()
                         }
-                    },
-                    error = { Icon(Icons.Rounded.Image, null, tint = accent) },
-                )
-            } else {
-                val icon = if (media.kind == MediaKind.VIDEO) Icons.Rounded.Movie else Icons.Rounded.Audiotrack
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+                        SubcomposeAsyncImage(
+                            model = req,
+                            contentDescription = media.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                            error = { Icon(Icons.Rounded.Movie, null, tint = accent, modifier = Modifier.size(24.dp)) },
+                        )
+                    } else {
+                        Icon(Icons.Rounded.Movie, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+                    }
+                    if (bmp != null || remoteThumb.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(3.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(Color(0xB3000000))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                        ) {
+                            Text("▶", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                MediaKind.AUDIO -> {
+                    Icon(Icons.Rounded.Audiotrack, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+                }
             }
         }
         Spacer(Modifier.width(12.dp))

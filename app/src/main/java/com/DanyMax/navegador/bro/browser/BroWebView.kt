@@ -35,6 +35,7 @@ fun BroWebViewHost(
         callback: android.webkit.ValueCallback<Array<android.net.Uri>>,
         params: WebChromeClient.FileChooserParams?,
     ) -> Boolean = { _, _ -> false },
+    onOpenNewTab: (url: String) -> Unit = {},
     pullToRefreshEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -44,7 +45,7 @@ fun BroWebViewHost(
             factory = { ctx ->
                 val wv = tab.webView ?: createConfiguredWebView(
                     ctx, tab, onDownloadRequest, onPageVisited, onRedirectBlocked,
-                    onHttpsFallback, onCustomViewChanged, onLongPressTarget, onShowFileChooser,
+                    onHttpsFallback, onCustomViewChanged, onLongPressTarget, onShowFileChooser, onOpenNewTab,
                 ).also {
                     tab.webView = it
                     if (tab.url.isNotBlank()) it.loadUrl(tab.url)
@@ -57,12 +58,19 @@ fun BroWebViewHost(
                     )
                     setProgressBackgroundColorSchemeColor(0xFF141E30.toInt())
                     setColorSchemeColors(0xFF38BDF8.toInt(), 0xFF6366F1.toInt())
-                    setOnChildScrollUpCallback { _, _ -> wv.scrollY > 0 }
+                    setDistanceToTriggerSync((130f * ctx.resources.displayMetrics.density).toInt())
+                    setOnChildScrollUpCallback { _, _ ->
+                        val cur = tab.webView
+                        cur == null || cur.scrollY > 0 || cur.canScrollVertically(-1) || tab.blockPullRefreshForTouch
+                    }
                     setOnRefreshListener {
-                        if (wv.url.isNullOrBlank() && tab.url.isNotBlank()) {
-                            wv.loadUrl(tab.url)
+                        val cur = tab.webView
+                        if (cur == null) {
+                            isRefreshing = false
+                        } else if (cur.url.isNullOrBlank() && tab.url.isNotBlank()) {
+                            cur.loadUrl(tab.url)
                         } else {
-                            wv.reload()
+                            cur.reload()
                         }
                     }
                     isEnabled = pullToRefreshEnabled
@@ -103,6 +111,7 @@ private fun createConfiguredWebView(
         callback: android.webkit.ValueCallback<Array<android.net.Uri>>,
         params: WebChromeClient.FileChooserParams?,
     ) -> Boolean,
+    onOpenNewTab: (url: String) -> Unit,
 ): WebView {
     return WebView(context).apply {
         if (tab.isIncognito) {
@@ -112,19 +121,24 @@ private fun createConfiguredWebView(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
+        }
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            @Suppress("DEPRECATION")
+            databaseEnabled = true
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
             displayZoomControls = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
-            allowContentAccess = false
+            allowContentAccess = true
             javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(false)
+            setSupportMultipleWindows(true)
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = true
             }
@@ -132,7 +146,7 @@ private fun createConfiguredWebView(
         tab.applyInitialDesktopUserAgent(this)
         val cm = IncognitoProfileManager.cookieManagerFor(this, tab.isIncognito)
         cm.setAcceptCookie(true)
-        cm.setAcceptThirdPartyCookies(this, false)
+        cm.setAcceptThirdPartyCookies(this, !tab.isIncognito)
         val bridge = MediaSnifferBridge(tab)
         tab.snifferBridge = bridge
         addJavascriptInterface(bridge, SnifferJsHook.BRIDGE_NAME)
@@ -145,6 +159,15 @@ private fun createConfiguredWebView(
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUrl = request?.url?.toString().orEmpty()
                 val scheme = request?.url?.scheme?.lowercase().orEmpty()
+                if (scheme == "about" || scheme == "blob" || scheme == "data") return false
+                if (scheme == "mailto" || scheme == "tel") {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, request?.url),
+                        )
+                    }
+                    return true
+                }
                 if (scheme != "http" && scheme != "https") return true
                 val isMainFrame = request?.isForMainFrame != false
                 if (isMainFrame &&
@@ -167,6 +190,33 @@ private fun createConfiguredWebView(
                     }
                 }
                 return false
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                if (view != null && tab.webView === view) {
+                    val parent = view.parent as? SwipeRefreshLayout
+                    parent?.isRefreshing = false
+                    (view.parent as? ViewGroup)?.removeView(view)
+                    tab.webView = null
+                    runCatching { view.destroy() }
+                    val recoverUrl = tab.currentUrl.ifBlank { tab.url }
+                    if (parent != null && recoverUrl.isNotBlank()) {
+                        val fresh = createConfiguredWebView(
+                            context, tab, onDownloadRequest, onPageVisited, onRedirectBlocked,
+                            onHttpsFallback, onCustomViewChanged, onLongPressTarget, onShowFileChooser, onOpenNewTab,
+                        )
+                        tab.webView = fresh
+                        parent.addView(
+                            fresh,
+                            ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            ),
+                        )
+                        fresh.loadUrl(recoverUrl)
+                    }
+                }
+                return true
             }
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): android.webkit.WebResourceResponse? {
@@ -237,6 +287,7 @@ private fun createConfiguredWebView(
                 if (!url.isNullOrBlank() && !tab.isIncognito) onPageVisited(url, pageTitle)
                 tab.applyPageModes(view)
                 CosmeticAndScriptlets.applyIfAllowed(view, tab.currentUrl)
+                view?.evaluateJavascript(SnifferJsHook.PULL_GUARD_JS, null)
                 tab.scanDomMedia()
                 val geminiPrefill = tab.pendingGeminiPrefill
                 if (geminiPrefill != null && !url.isNullOrBlank()) {
@@ -328,6 +379,54 @@ private fun createConfiguredWebView(
                 if (filePathCallback == null) return false
                 return onShowFileChooser(filePathCallback, fileChooserParams)
             }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?,
+            ): Boolean {
+                if (!isUserGesture || resultMsg == null) return false
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                val tmp = WebView(context)
+                tmp.webViewClient = object : WebViewClient() {
+                    private var handled = false
+                    private fun route(targetUrl: String) {
+                        if (handled) return
+                        handled = true
+                        if (targetUrl.startsWith("http://", true) || targetUrl.startsWith("https://", true)) {
+                            if (AdBlocker.shouldBlockNavigation(tab.currentUrl, targetUrl, hasGesture = true)) {
+                                post { onRedirectBlocked(targetUrl) }
+                            } else {
+                                post { onOpenNewTab(targetUrl) }
+                            }
+                        }
+                        post { runCatching { tmp.stopLoading(); tmp.destroy() } }
+                    }
+
+                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                        route(req?.url?.toString().orEmpty())
+                        return true
+                    }
+
+                    override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                        if (!url.isNullOrBlank() && url != "about:blank") route(url)
+                    }
+                }
+                transport.webView = tmp
+                resultMsg.sendToTarget()
+                return true
+            }
+        }
+
+        setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_POINTER_DOWN -> tab.blockPullRefreshForTouch = true
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> tab.blockPullRefreshForTouch = false
+            }
+            if (ev.pointerCount > 1) tab.blockPullRefreshForTouch = true
+            false
         }
 
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->

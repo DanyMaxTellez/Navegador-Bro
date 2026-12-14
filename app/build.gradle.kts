@@ -29,8 +29,8 @@ android {
         applicationId = "com.DanyMax.navegador.bro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "2.2.2"
+        versionCode = 22
+        versionName = "2.3.0"
         vectorDrawables.useSupportLibrary = true
     }
 

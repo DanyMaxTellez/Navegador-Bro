@@ -38,6 +38,7 @@ class BrowserTab(
     @Volatile var awaitingInitialLoad: Boolean = !isBroAi
     @Volatile var navigationGen: Long = 0L
     @Volatile var pendingGeminiPrefill: String? = null
+    @Volatile var blockPullRefreshForTouch: Boolean = false
     internal var snifferBridge: MediaSnifferBridge? = null
     var webView: WebView? = null
     private var defaultUa: String = ""
@@ -129,6 +130,7 @@ class BrowserTab(
                     referer = item.referer.ifBlank { cur.referer },
                     origin = item.origin.ifBlank { cur.origin },
                     extraHeaders = if (item.extraHeaders.isNotEmpty()) cur.extraHeaders + item.extraHeaders else cur.extraHeaders,
+                    thumbnailUrl = item.thumbnailUrl.ifBlank { cur.thumbnailUrl },
                 )
                 if (merged != cur) detectedMedia[idx] = merged
             } else if (detectedMedia.size < 80) {
@@ -138,10 +140,13 @@ class BrowserTab(
         if (Looper.myLooper() == Looper.getMainLooper()) action.run() else mainHandler.post(action)
     }
 
+    var pagePosterUrl by mutableStateOf("")
+
     fun clearMedia() {
         navigationGen++
         detectedMedia.clear()
         lastIframeUrl = ""
+        pagePosterUrl = ""
         readerMode = false
     }
 
@@ -152,6 +157,10 @@ class BrowserTab(
             HlsProber.probeAsync(it, ua, this, force = true)
         }
         webView?.evaluateJavascript(MediaDetector.DOM_SCAN_JS) { raw ->
+            val poster = MediaDetector.extractPagePoster(raw)
+            if (poster.isNotBlank() && gen == navigationGen) {
+                pagePosterUrl = poster
+            }
             MediaDetector.parseDomResult(raw, currentUrl, currentTitle).forEach { addOrUpdateMedia(it, gen) }
         }
     }

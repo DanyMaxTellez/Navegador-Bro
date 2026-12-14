@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,8 +38,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import com.DanyMax.navegador.bro.data.BroBookmark
+import com.DanyMax.navegador.bro.data.FaviconCache
 import com.DanyMax.navegador.bro.theme.BroDimens
 
 /** Fixed-size symmetric 5-slot dock shortcuts row (keeps constant icon size when < 5). */
@@ -83,6 +85,7 @@ fun BookmarkTile(
     onLongPress: (IntOffset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val ctx = LocalContext.current
     val bg = Color(bookmark.colorArgb)
     val letter = bookmark.title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
     val shape = RoundedCornerShape(BroDimens.ShortcutRadius)
@@ -100,7 +103,7 @@ fun BookmarkTile(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (bookmark.url == BroBookmark.BRO_AI_URL) {
-            androidx.compose.foundation.Image(
+            Image(
                 painter = androidx.compose.ui.res.painterResource(com.DanyMax.navegador.bro.R.drawable.ic_bro_ai_app),
                 contentDescription = bookmark.title,
                 contentScale = ContentScale.Crop,
@@ -111,6 +114,13 @@ fun BookmarkTile(
                     .clip(shape),
             )
         } else {
+            val host = bookmark.host
+            var favicon by remember(host) { mutableStateOf(FaviconCache.cachedInMemory(host)) }
+            androidx.compose.runtime.LaunchedEffect(host) {
+                if (host.isNotEmpty() && favicon == null) {
+                    favicon = FaviconCache.load(ctx, host)
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -130,27 +140,14 @@ fun BookmarkTile(
                         .padding(5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (bookmark.host.isNotEmpty()) {
-                        var stage by remember(bookmark.url) { mutableIntStateOf(0) }
-                        val iconUrl = when (stage) {
-                            0 -> "https://www.google.com/s2/favicons?sz=128&domain=${bookmark.host}"
-                            1 -> "https://icons.duckduckgo.com/ip3/${bookmark.host}.ico"
-                            2 -> "https://${bookmark.host}/favicon.ico"
-                            else -> ""
-                        }
-                        if (iconUrl.isNotEmpty()) {
-                            SubcomposeAsyncImage(
-                                model = iconUrl,
-                                contentDescription = bookmark.title,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize(),
-                                onError = { if (stage < 3) stage++ },
-                                loading = { FallbackLetter(letter, bg) },
-                                error = { FallbackLetter(letter, bg) },
-                            )
-                        } else {
-                            FallbackLetter(letter, bg)
-                        }
+                    val bmp = favicon
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = bookmark.title,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     } else {
                         FallbackLetter(letter, bg)
                     }

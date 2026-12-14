@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Shield
@@ -59,6 +60,7 @@ fun SideMenuSheet(
     onShield: () -> Unit,
     onWallpaper: () -> Unit,
     onBackup: () -> Unit,
+    onTutorial: () -> Unit,
     onAbout: () -> Unit,
 ) {
     ModalDrawerSheet(
@@ -109,6 +111,7 @@ fun SideMenuSheet(
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = BroColors.DockBorder, modifier = Modifier.padding(horizontal = 16.dp))
             Spacer(Modifier.height(6.dp))
+            MenuRow(Icons.AutoMirrored.Rounded.HelpOutline, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Guía y gestos", "Guide & gestures", "Guide et gestes"), Color(0xFF22D3EE), onTutorial)
             MenuRow(Icons.Rounded.Info, com.DanyMax.navegador.bro.i18n.BroI18n.tr("Acerca de", "About", "À propos"), Color(0xFFF472B6), onAbout)
         }
     }

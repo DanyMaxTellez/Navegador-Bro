@@ -7,6 +7,9 @@ import android.net.Uri
  * from URLs before opening, sharing, or copying — preserving all functional parameters.
  */
 object TrackingCleaner {
+    @Volatile
+    var enabled: Boolean = true
+
     private val TRACKING_KEYS = hashSetOf(
         "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid",
         "igshid", "igsh", "mc_cid", "mc_eid", "mkt_tok",
@@ -19,6 +22,7 @@ object TrackingCleaner {
     private val MEDIA_SHARE_KEYS = hashSetOf("si", "feature")
 
     fun cleanUrl(raw: String): String {
+        if (!enabled) return raw
         if (!raw.startsWith("http://") && !raw.startsWith("https://")) return raw
         if (!raw.contains('?')) return raw
         return try {

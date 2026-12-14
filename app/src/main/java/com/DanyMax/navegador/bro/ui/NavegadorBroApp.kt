@@ -106,6 +106,12 @@ fun NavegadorBroApp(
     var editingBookmark by remember { mutableStateOf<BroBookmark?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    val tutorialPrefs = remember(ctx) { ctx.getSharedPreferences("bro_prefs", android.content.Context.MODE_PRIVATE) }
+    var showTutorial by remember { mutableStateOf(!tutorialPrefs.getBoolean("tutorial_v1_seen", false)) }
+    val dismissTutorial: () -> Unit = {
+        showTutorial = false
+        tutorialPrefs.edit().putBoolean("tutorial_v1_seen", true).apply()
+    }
     var showWallpaperDialog by remember { mutableStateOf(false) }
     var webHitTarget by remember { mutableStateOf<WebHitTarget?>(null) }
     val wallpaperFile = remember { java.io.File(ctx.filesDir, "bro_custom_wallpaper.img") }
@@ -259,7 +265,7 @@ fun NavegadorBroApp(
     }
 
     val activeTab = controller.activeTab
-    val anyOverlay = showBookmarks || showTabs || showDownloads || showMedia || showHistory || showShield || showShieldFilters || showPageMenu
+    val anyOverlay = showTutorial || showBookmarks || showTabs || showDownloads || showMedia || showHistory || showShield || showShieldFilters || showPageMenu
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         com.DanyMax.navegador.bro.browser.IncognitoProfileManager.cleanupOrphanedProfiles()
@@ -296,6 +302,7 @@ fun NavegadorBroApp(
                 customVideoCallback = null
                 onFullscreenVideoChanged(false)
             }
+            showTutorial -> dismissTutorial()
             showMedia && activeTab != null -> showMedia = false
             showShieldFilters -> showShieldFilters = false
             showShield -> showShield = false
@@ -328,6 +335,7 @@ fun NavegadorBroApp(
                 onShield = { scope.launch { drawerState.close() }; showShield = true },
                 onWallpaper = { scope.launch { drawerState.close() }; showWallpaperDialog = true },
                 onBackup = { scope.launch { drawerState.close() }; showBackup = true },
+                onTutorial = { scope.launch { drawerState.close() }; showTutorial = true },
                 onAbout = { scope.launch { drawerState.close() }; showAbout = true },
             )
         },
@@ -510,6 +518,7 @@ fun NavegadorBroApp(
                                     false
                                 }
                             },
+                            onOpenNewTab = { url -> controller.openUrl(url, forceNewTab = true) },
                             pullToRefreshEnabled = !isInPipMode && customVideoView == null,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -733,6 +742,10 @@ fun NavegadorBroApp(
                     config = shieldConfig,
                     currentSiteHost = activeTab?.takeUnless { it.isBroAi }?.host?.removePrefix("www.").orEmpty(),
                     onBack = { showShield = false },
+                    onToggleStandardMode = { enabled ->
+                        shieldRepo.setStandardMode(enabled)
+                        if (activeTab != null && !activeTab.isBroAi) controller.reload()
+                    },
                     onToggleAdBlock = {
                         shieldRepo.setAdBlockEnabled(it)
                         if (activeTab != null && !activeTab.isBroAi) controller.reload()
@@ -818,8 +831,12 @@ fun NavegadorBroApp(
                         items = tab.detectedMedia,
                         userAgent = tab.webView?.settings?.userAgentString.orEmpty(),
                         isIncognito = tab.isIncognito,
+                        pagePosterUrl = tab.pagePosterUrl,
                         onBack = { showMedia = false },
-                        onRescan = { tab.scanDomMedia() },
+                        onRescan = {
+                            com.DanyMax.navegador.bro.browser.VideoThumbnailLoader.clearFailed()
+                            tab.scanDomMedia()
+                        },
                         onDownload = { m ->
                             val ua = tab.webView?.settings?.userAgentString.orEmpty()
                             val ref = m.referer.ifBlank { tab.url }
@@ -837,6 +854,9 @@ fun NavegadorBroApp(
                         },
                     )
                 }
+            }
+            AnimatedVisibility(showTutorial, enter = fadeIn(), exit = fadeOut()) {
+                GestureTutorialScreen(onFinish = dismissTutorial)
             }
         }
     }
@@ -1012,6 +1032,9 @@ fun NavegadorBroApp(
         )
     }
     if (showAbout) {
+        val wvVer = remember(ctx) {
+            runCatching { androidx.webkit.WebViewCompat.getCurrentWebViewPackage(ctx)?.versionName }.getOrNull().orEmpty().ifBlank { "?" }
+        }
         AlertDialog(
             onDismissRequest = { showAbout = false },
             containerColor = androidx.compose.ui.graphics.Color(0xFF141E30),
@@ -1022,9 +1045,9 @@ fun NavegadorBroApp(
             text = {
                 Text(
                     BroI18n.tr(
-                        "Navegador Launcher ligero con Bro AI, descargas multi-hilo y Escudo Web.\nFamilia Bro · DanyMax.",
-                        "Lightweight Browser Launcher with Bro AI, multi-thread downloads & Web Shield.\nFamilia Bro · DanyMax.",
-                        "Navigateur Launcher léger avec Bro AI, téléchargements rapides et Bouclier Web.\nFamilia Bro · DanyMax.",
+                        "Navegador Launcher ligero con Bro AI, descargas multi-hilo y Escudo Web.\nFamilia Bro · DanyMax.\n\nMotor WebView: $wvVer",
+                        "Lightweight Browser Launcher with Bro AI, multi-thread downloads & Web Shield.\nFamilia Bro · DanyMax.\n\nWebView engine: $wvVer",
+                        "Navigateur Launcher léger avec Bro AI, téléchargements rapides et Bouclier Web.\nFamilia Bro · DanyMax.\n\nMoteur WebView : $wvVer",
                     ),
                 )
             },
