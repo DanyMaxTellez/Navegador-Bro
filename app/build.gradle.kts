@@ -22,15 +22,15 @@ val hasReleaseKeystore = releaseStoreFile?.exists() == true &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "com.DanyMax.navegador.bro"
+    namespace = "com.danymaxapps.navegadorbro"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.DanyMax.navegador.bro"
+        applicationId = "com.danymaxapps.navegadorbro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.3.1"
+        versionCode = 34
+        versionName = "2.5.0"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -89,6 +89,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("androidx.mediarouter:mediarouter:1.7.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
@@ -97,4 +98,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta2")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
 }
