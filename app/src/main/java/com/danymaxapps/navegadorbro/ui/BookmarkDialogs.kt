@@ -17,15 +17,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -38,16 +37,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.SubcomposeAsyncImage
-import com.danymaxapps.navegadorbro.R
+import androidx.compose.ui.window.Dialog
 import com.danymaxapps.navegadorbro.data.BroBookmark
+import com.danymaxapps.navegadorbro.i18n.BroI18n
 import com.danymaxapps.navegadorbro.theme.BroColors
 
 @Composable
@@ -55,14 +55,18 @@ fun BookmarkActionsSheet(
     bookmark: BroBookmark,
     anchor: androidx.compose.ui.unit.IntOffset,
     onDismiss: () -> Unit,
+    onToggleHome: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
+    onRemoveShortcut: () -> Unit,
+    onDeleteBookmark: () -> Unit,
 ) {
     val isBroAi = bookmark.url == BroBookmark.BRO_AI_URL
-    val shape = RoundedCornerShape(20.dp)
+    val isOnHome = bookmark.homeSlot in 0 until 16
+    val canRemoveShortcut = isOnHome || bookmark.pinned
+    val shape = RoundedCornerShape(22.dp)
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val marginPx = with(density) { 12.dp.roundToPx() }
+    val marginPx = with(density) { 14.dp.roundToPx() }
     val gapPx = with(density) { 10.dp.roundToPx() }
     val topSafePx = with(density) { 42.dp.roundToPx() }
     val bottomSafePx = with(density) { 32.dp.roundToPx() }
@@ -77,10 +81,10 @@ fun BookmarkActionsSheet(
             ): androidx.compose.ui.unit.IntOffset {
                 val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
                 val x = (anchor.x - popupContentSize.width / 2).coerceIn(marginPx, maxX)
+                val belowY = anchor.y + gapPx * 4
                 val aboveY = anchor.y - popupContentSize.height - gapPx
-                val belowY = anchor.y + gapPx * 6
                 val maxY = (windowSize.height - popupContentSize.height - bottomSafePx).coerceAtLeast(topSafePx)
-                val y = if (aboveY >= topSafePx) aboveY else belowY.coerceIn(topSafePx, maxY)
+                val y = if (belowY <= maxY) belowY else aboveY.coerceIn(topSafePx, maxY)
                 return androidx.compose.ui.unit.IntOffset(x, y)
             }
         }
@@ -93,72 +97,54 @@ fun BookmarkActionsSheet(
     ) {
         Column(
             modifier = Modifier
-                .width(268.dp)
+                .width(248.dp)
+                .shadow(18.dp, shape)
                 .clip(shape)
-                .background(Color(0xFF141E30))
-                .border(1.dp, BroColors.DockBorder, shape)
-                .padding(vertical = 8.dp),
+                .background(Color(0xEB151E2E))
+                .border(1.dp, Color(0x2EFFFFFF), shape)
+                .padding(vertical = 6.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(BroColors.DrawerSurface),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isBroAi) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_bro_ai_app),
-                            contentDescription = "Bro AI",
-                            modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)),
-                        )
-                    } else {
-                        SubcomposeAsyncImage(
-                            model = bookmark.faviconUrl,
-                            contentDescription = null,
-                            modifier = Modifier.size(21.dp),
-                            error = { Icon(Icons.Rounded.Language, null, tint = Color(0xFF00B0FF), modifier = Modifier.size(20.dp)) },
-                        )
-                    }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(bookmark.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (isBroAi) com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Asistente integrado", "Built-in assistant", "Assistant intégré") else bookmark.host.ifBlank { bookmark.url },
-                        color = BroColors.TextMuted,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFB7C5E3), modifier = Modifier.size(18.dp))
-                }
-            }
-            HorizontalDivider(color = BroColors.DockBorder, thickness = 1.dp)
-            Spacer(Modifier.height(4.dp))
-            ActionRow(
-                icon = Icons.Rounded.PushPin,
-                label = if (bookmark.pinned) {
-                    com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Quitar del dock", "Unpin from dock", "Retirer du dock")
-                } else {
-                    com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Fijar en el dock", "Pin to dock", "Épingler au dock")
-                },
-                onClick = { onDismiss(); onTogglePin() },
-            )
             if (!isBroAi) {
                 ActionRow(
                     icon = Icons.Rounded.Edit,
-                    label = com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Editar acceso", "Edit shortcut", "Modifier le raccourci"),
+                    label = BroI18n.tr("Editar / Renombrar", "Edit / Rename", "Modifier / Renommer"),
                     onClick = { onDismiss(); onEdit() },
                 )
+                HorizontalDivider(color = Color(0x16FFFFFF), modifier = Modifier.padding(horizontal = 14.dp))
+            }
+            if (!isOnHome) {
                 ActionRow(
+                    icon = Icons.AutoMirrored.Rounded.AddToHomeScreen,
+                    label = BroI18n.tr("Añadir al inicio", "Add to home", "Ajouter à l'accueil"),
+                    onClick = { onDismiss(); onToggleHome() },
+                )
+                HorizontalDivider(color = Color(0x16FFFFFF), modifier = Modifier.padding(horizontal = 14.dp))
+            }
+            if (!bookmark.pinned) {
+                ActionRow(
+                    icon = Icons.Rounded.PushPin,
+                    label = BroI18n.tr("Fijar en el dock", "Pin to dock", "Épingler au dock"),
+                    onClick = { onDismiss(); onTogglePin() },
+                )
+                if (canRemoveShortcut || !isBroAi) {
+                    HorizontalDivider(color = Color(0x16FFFFFF), modifier = Modifier.padding(horizontal = 14.dp))
+                }
+            }
+            if (canRemoveShortcut) {
+                DestructiveActionRow(
+                    icon = Icons.Rounded.Close,
+                    label = BroI18n.tr("Quitar", "Remove", "Retirer"),
+                    onClick = { onDismiss(); onRemoveShortcut() },
+                )
+            }
+            if (!isBroAi) {
+                if (canRemoveShortcut) {
+                    Spacer(Modifier.height(4.dp))
+                }
+                DestructiveActionRow(
                     icon = Icons.Rounded.Delete,
-                    label = com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Eliminar", "Delete", "Supprimer"),
-                    tint = Color(0xFFEF4444),
-                    onClick = { onDismiss(); onDelete() },
+                    label = BroI18n.tr("Eliminar marcador", "Delete bookmark", "Supprimer le favori"),
+                    onClick = { onDismiss(); onDeleteBookmark() },
                 )
             }
         }
@@ -171,12 +157,116 @@ private fun ActionRow(icon: ImageVector, label: String, tint: Color = Color.Whit
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
-        Text(label, color = tint, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = tint, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun DestructiveActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val rowShape = RoundedCornerShape(12.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(rowShape)
+            .background(Color(0x1CEF4444))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(label, color = Color(0xFFFFD4D4), fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Confirmation dialog styled after Launcher Bro (dark translucent rounded card, centered red title,
+ * descriptive message, and two full-width pill buttons: Cancel + Confirm).
+ */
+@Composable
+fun LauncherConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val cardShape = RoundedCornerShape(26.dp)
+    val pillShape = RoundedCornerShape(999.dp)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(20.dp, cardShape)
+                .clip(cardShape)
+                .background(Color(0xF0182232))
+                .border(1.dp, Color(0x2AFFFFFF), cardShape)
+                .padding(horizontal = 20.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = title,
+                color = Color(0xFFEF4444),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = message,
+                color = Color(0xFFDCE4F2),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(pillShape)
+                        .background(Color(0xFF4B5563))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = BroI18n.tr("Cancelar", "Cancel", "Annuler"),
+                        color = Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(pillShape)
+                        .background(Color(0xFFE53935))
+                        .clickable {
+                            onConfirm()
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = confirmLabel,
+                        color = Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
     }
 }
 

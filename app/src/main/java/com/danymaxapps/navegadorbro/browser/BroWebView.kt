@@ -15,11 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
-
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import android.widget.FrameLayout
 
 /**
- * Native Android WebView host for the active BrowserTab with native pull-to-refresh.
+ * Native Android WebView host for the active BrowserTab.
  * Reuses the tab's WebView instance so switching tabs or visiting Home never reloads pages.
  */
 @Composable
@@ -36,7 +35,6 @@ fun BroWebViewHost(
         params: WebChromeClient.FileChooserParams?,
     ) -> Boolean = { _, _ -> false },
     onOpenNewTab: (url: String) -> Unit = {},
-    pullToRefreshEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     key(tab.id) {
@@ -51,29 +49,11 @@ fun BroWebViewHost(
                     if (tab.url.isNotBlank()) it.loadUrl(tab.url)
                 }
                 (wv.parent as? ViewGroup)?.removeView(wv)
-                SwipeRefreshLayout(ctx).apply {
+                FrameLayout(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
-                    setProgressBackgroundColorSchemeColor(0xFF141E30.toInt())
-                    setColorSchemeColors(0xFF38BDF8.toInt(), 0xFF6366F1.toInt())
-                    setDistanceToTriggerSync((130f * ctx.resources.displayMetrics.density).toInt())
-                    setOnChildScrollUpCallback { _, _ ->
-                        val cur = tab.webView
-                        cur == null || cur.scrollY > 0 || cur.canScrollVertically(-1) || tab.blockPullRefreshForTouch
-                    }
-                    setOnRefreshListener {
-                        val cur = tab.webView
-                        if (cur == null) {
-                            isRefreshing = false
-                        } else if (cur.url.isNullOrBlank() && tab.url.isNotBlank()) {
-                            cur.loadUrl(tab.url)
-                        } else {
-                            cur.reload()
-                        }
-                    }
-                    isEnabled = pullToRefreshEnabled
                     addView(
                         wv,
                         ViewGroup.LayoutParams(
@@ -83,11 +63,7 @@ fun BroWebViewHost(
                     )
                 }
             },
-            update = { swipe ->
-                swipe.isEnabled = pullToRefreshEnabled
-                if (swipe.isRefreshing && tab.progress >= 95) {
-                    swipe.isRefreshing = false
-                }
+            update = { _ ->
                 val wv = tab.webView
                 if (wv != null && tab.url.isNotBlank() && wv.url.isNullOrBlank()) {
                     wv.loadUrl(tab.url)
@@ -194,9 +170,8 @@ private fun createConfiguredWebView(
 
             override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
                 if (view != null && tab.webView === view) {
-                    val parent = view.parent as? SwipeRefreshLayout
-                    parent?.isRefreshing = false
-                    (view.parent as? ViewGroup)?.removeView(view)
+                    val parent = view.parent as? ViewGroup
+                    parent?.removeView(view)
                     tab.webView = null
                     runCatching { view.destroy() }
                     val recoverUrl = tab.currentUrl.ifBlank { tab.url }
@@ -242,9 +217,6 @@ private fun createConfiguredWebView(
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: android.webkit.WebResourceError?) {
-                if (request?.isForMainFrame == true) {
-                    (view?.parent as? SwipeRefreshLayout)?.isRefreshing = false
-                }
                 val failUrl = request?.url?.toString().orEmpty()
                 if (request?.isForMainFrame == true && HttpsOnlyGuard.wasUpgraded(failUrl)) {
                     post { onHttpsFallback(HttpsOnlyGuard.toHttpFallback(failUrl)) }
@@ -253,7 +225,6 @@ private fun createConfiguredWebView(
 
             override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler?, error: android.net.http.SslError?) {
                 handler?.cancel()
-                (view?.parent as? SwipeRefreshLayout)?.isRefreshing = false
                 val failUrl = error?.url.orEmpty()
                 if (HttpsOnlyGuard.wasUpgraded(failUrl)) {
                     post { onHttpsFallback(HttpsOnlyGuard.toHttpFallback(failUrl)) }
@@ -272,7 +243,6 @@ private fun createConfiguredWebView(
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                (view?.parent as? SwipeRefreshLayout)?.isRefreshing = false
                 if (!url.isNullOrBlank()) {
                     tab.url = url
                     tab.currentUrl = url

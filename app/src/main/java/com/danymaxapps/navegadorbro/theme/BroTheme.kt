@@ -20,10 +20,17 @@ object BroColors {
     val AccentBlue = Color(0xFF3B82F6)
     val GoldStar = Color(0xFFFACC15)
     val TextMuted = Color(0xB3FFFFFF)
+    val DialogBg = Color(0xFF131F38)
+    val AccentCyan = Color(0xFF38BDF8)
+    val DangerRed = Color(0xFFEF4444)
+    val SuccessGreen = Color(0xFF10B981)
+    val WarningAmber = Color(0xFFF59E0B)
 }
 
 object BroDimens {
     val CardRadius = 28.dp
+    val DialogRadius = 22.dp
+    val CardSmallRadius = 18.dp
     val SearchRadius = 24.dp
     val ShortcutRadius = 18.dp
 }

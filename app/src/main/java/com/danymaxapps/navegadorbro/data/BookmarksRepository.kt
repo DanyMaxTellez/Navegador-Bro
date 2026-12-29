@@ -133,6 +133,129 @@ class BookmarksRepository(context: Context) {
         return true
     }
 
+    fun reorderPinned(fromIndex: Int, toIndex: Int) {
+        val pinnedList = _items.value.filter { it.pinned }.toMutableList()
+        if (fromIndex !in pinnedList.indices || toIndex !in pinnedList.indices || fromIndex == toIndex) return
+        val unpinnedList = _items.value.filterNot { it.pinned }
+        val moved = pinnedList.removeAt(fromIndex)
+        pinnedList.add(toIndex, moved)
+        updateAll(pinnedList + unpinnedList)
+    }
+
+    /**
+     * Pins [id] into the dock at [slotIndex] (0..MAX_PINNED-1).
+     * - If already pinned, moves it to [slotIndex].
+     * - If not pinned and dock has free space, inserts at [slotIndex] (or appends if >= size).
+     * - If not pinned and dock is full (5 items), replaces the item at [slotIndex] and unpins the replaced one.
+     * Returns the replaced bookmark's title if a replacement occurred, or null otherwise.
+     */
+    fun pinAtSlot(id: String, slotIndex: Int): String? {
+        val target = _items.value.firstOrNull { it.id == id } ?: return null
+        val pinnedList = _items.value.filter { it.pinned }.take(MAX_PINNED).toMutableList()
+        val unpinnedList = _items.value.filterNot { it.pinned }.toMutableList()
+        val existingIdx = pinnedList.indexOfFirst { it.id == id }
+        if (existingIdx >= 0) {
+            val dest = slotIndex.coerceIn(0, pinnedList.lastIndex)
+            if (existingIdx != dest) {
+                val moved = pinnedList.removeAt(existingIdx)
+                pinnedList.add(dest, moved)
+                updateAll(pinnedList + unpinnedList)
+            }
+            return null
+        }
+        unpinnedList.removeAll { it.id == id }
+        val pinnedTarget = target.copy(pinned = true)
+        var replacedTitle: String? = null
+        if (pinnedList.size >= MAX_PINNED) {
+            val dest = slotIndex.coerceIn(0, pinnedList.lastIndex)
+            val old = pinnedList[dest]
+            replacedTitle = old.title
+            pinnedList[dest] = pinnedTarget
+            unpinnedList.add(0, old.copy(pinned = false))
+        } else {
+            val dest = slotIndex.coerceIn(0, pinnedList.size)
+            pinnedList.add(dest, pinnedTarget)
+        }
+        updateAll(pinnedList + unpinnedList)
+        return replacedTitle
+    }
+
+    /** Places [id] on the 4x4 Home grid (0..15). If [preferredSlot] is -1, uses the first free slot. */
+    fun placeOnHome(id: String, preferredSlot: Int = -1): Boolean {
+        val current = _items.value
+        val target = current.firstOrNull { it.id == id } ?: return false
+        val used = current.filter { it.id != id && it.homeSlot in 0 until 16 }.map { it.homeSlot }.toSet()
+        val chosen = when {
+            preferredSlot in 0 until 16 && preferredSlot !in used -> preferredSlot
+            preferredSlot in 0 until 16 -> {
+                // Target slot occupied: if there's another free slot, bump occupant there; else swap if target was on home
+                val free = (0 until 16).firstOrNull { it !in used }
+                if (free != null) {
+                    val bumped = current.firstOrNull { it.homeSlot == preferredSlot }
+                    val next = current.map { bm ->
+                        when (bm.id) {
+                            id -> bm.copy(homeSlot = preferredSlot)
+                            bumped?.id -> bm.copy(homeSlot = free)
+                            else -> bm
+                        }
+                    }
+                    updateAll(next)
+                    return true
+                } else if (target.homeSlot in 0 until 16) {
+                    moveOnHome(id, preferredSlot)
+                    return true
+                } else {
+                    return false
+                }
+            }
+            target.homeSlot in 0 until 16 -> return true
+            else -> (0 until 16).firstOrNull { it !in used } ?: return false
+        }
+        update(target.copy(homeSlot = chosen))
+        return true
+    }
+
+    /** Moves a bookmark on the 4x4 Home grid to [targetSlot] (0..15), swapping if occupied. */
+    fun moveOnHome(id: String, targetSlot: Int) {
+        if (targetSlot !in 0 until 16) return
+        val current = _items.value
+        val target = current.firstOrNull { it.id == id } ?: return
+        val oldSlot = target.homeSlot
+        if (oldSlot == targetSlot) return
+        val occupant = current.firstOrNull { it.id != id && it.homeSlot == targetSlot }
+        val next = current.map { bm ->
+            when (bm.id) {
+                id -> bm.copy(homeSlot = targetSlot)
+                occupant?.id -> bm.copy(homeSlot = oldSlot)
+                else -> bm
+            }
+        }
+        updateAll(next)
+    }
+
+    /** Removes [id] from the 4x4 Home grid without deleting the bookmark from the drawer. */
+    fun removeFromHome(id: String) {
+        val target = _items.value.firstOrNull { it.id == id } ?: return
+        if (target.homeSlot >= 0) {
+            update(target.copy(homeSlot = -1))
+        }
+    }
+
+    /** Moves a bookmark from the 4x4 Home grid directly into a Dock slot (0..MAX_PINNED-1). */
+    fun moveHomeToDock(id: String, dockSlot: Int): String? {
+        removeFromHome(id)
+        return pinAtSlot(id, dockSlot)
+    }
+
+    /** Moves a bookmark from the Dock onto a 4x4 Home grid cell (0..15). */
+    fun moveDockToHome(id: String, targetSlot: Int): Boolean {
+        val placed = placeOnHome(id, targetSlot)
+        if (placed) {
+            setPinned(id, false)
+        }
+        return placed
+    }
+
     fun updateCategoriesBatch(idToCategory: Map<String, String>): Int {
         if (idToCategory.isEmpty()) return 0
         var changed = 0

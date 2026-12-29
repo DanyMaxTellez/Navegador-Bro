@@ -21,20 +21,23 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,7 +54,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.danymaxapps.navegadorbro.browser.DetectedMedia
 import com.danymaxapps.navegadorbro.browser.MediaKind
+import com.danymaxapps.navegadorbro.i18n.BroI18n
 import com.danymaxapps.navegadorbro.theme.BroColors
+import kotlinx.coroutines.delay
 
 @Composable
 fun MediaSnifferScreen(
@@ -65,7 +70,19 @@ fun MediaSnifferScreen(
 ) {
     var filter by remember { mutableStateOf<MediaKind?>(null) }
     var previewMedia by remember { mutableStateOf<DetectedMedia?>(null) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { onRescan() }
+    var scanNonce by remember { mutableIntStateOf(0) }
+    var scanning by remember { mutableStateOf(true) }
+
+    LaunchedEffect(scanNonce) {
+        scanning = true
+        onRescan()
+        delay(650L)
+        scanning = false
+    }
+    LaunchedEffect(items.size) {
+        if (items.isNotEmpty()) scanning = false
+    }
+
     val filtered = remember(items, filter) {
         if (filter == null) items else items.filter { it.kind == filter }
     }
@@ -86,12 +103,29 @@ fun MediaSnifferScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = BroI18n.tr("Volver", "Back", "Retour"),
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
-                Text("${com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Medios", "Media", "Médias")} (${items.size})", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text("${BroI18n.tr("Medios", "Media", "Médias")} (${items.size})", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRescan) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Rescan", tint = Color(0xFF22D3EE))
+                if (scanning) {
+                    CircularProgressIndicator(
+                        color = BroColors.AccentCyan,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.padding(10.dp).size(20.dp),
+                    )
+                } else {
+                    IconButton(onClick = { scanNonce++ }) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = BroI18n.tr("Volver a escanear", "Rescan", "Réanalyser"),
+                            tint = BroColors.AccentCyan,
+                        )
+                    }
                 }
             }
             LazyRow(
@@ -99,9 +133,9 @@ fun MediaSnifferScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val chips = listOf(
-                    null to "${com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Todos", "All", "Tous")} (${items.size})",
-                    MediaKind.VIDEO to "${com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Videos", "Videos", "Vidéos")} ($videos)",
-                    MediaKind.IMAGE to "${com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Fotos", "Photos", "Photos")} ($images)",
+                    null to "${BroI18n.tr("Todos", "All", "Tous")} (${items.size})",
+                    MediaKind.VIDEO to "${BroI18n.tr("Videos", "Videos", "Vidéos")} ($videos)",
+                    MediaKind.IMAGE to "${BroI18n.tr("Fotos", "Photos", "Photos")} ($images)",
                     MediaKind.AUDIO to "Audio ($audios)",
                 )
                 items(chips) { (kind, label) ->
@@ -120,11 +154,23 @@ fun MediaSnifferScreen(
             }
             if (filtered.isEmpty()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(
-                        com.danymaxapps.navegadorbro.i18n.BroI18n.tr("No hay archivos en esta categoría", "No files in this category", "Aucun fichier dans cette catégorie"),
-                        color = BroColors.TextMuted,
-                        fontSize = 14.sp,
-                    )
+                    if (scanning && items.isEmpty()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = BroColors.AccentCyan, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                BroI18n.tr("Buscando medios en la página...", "Scanning page for media...", "Recherche de médias..."),
+                                color = BroColors.TextMuted,
+                                fontSize = 13.5.sp,
+                            )
+                        }
+                    } else {
+                        Text(
+                            BroI18n.tr("No hay archivos en esta categoría", "No files in this category", "Aucun fichier dans cette catégorie"),
+                            color = BroColors.TextMuted,
+                            fontSize = 14.sp,
+                        )
+                    }
                 }
             } else {
                 val pageFallbackThumb = remember(items, pagePosterUrl) {
@@ -292,11 +338,21 @@ private fun MediaRowCard(
                 }
             }
         }
-        IconButton(onClick = onPreview, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.Rounded.Visibility, contentDescription = "Vista previa", tint = Color(0xFFB7C5E3), modifier = Modifier.size(21.dp))
+        IconButton(onClick = onPreview, modifier = Modifier.size(42.dp)) {
+            Icon(
+                Icons.Rounded.Visibility,
+                contentDescription = BroI18n.tr("Vista previa", "Preview", "Aperçu"),
+                tint = Color(0xFFB7C5E3),
+                modifier = Modifier.size(21.dp),
+            )
         }
-        IconButton(onClick = onDownload, modifier = Modifier.size(38.dp)) {
-            Icon(Icons.Rounded.Download, contentDescription = "Descargar", tint = Color(0xFF22D3EE), modifier = Modifier.size(22.dp))
+        IconButton(onClick = onDownload, modifier = Modifier.size(42.dp)) {
+            Icon(
+                Icons.Rounded.Download,
+                contentDescription = BroI18n.tr("Descargar", "Download", "Télécharger"),
+                tint = BroColors.AccentCyan,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Bro Browser</string>
+    <string name="download_with_bro">Descargar con Navegador Bro</string>
 </resources>

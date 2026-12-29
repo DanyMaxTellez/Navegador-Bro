@@ -3,9 +3,7 @@ package com.danymaxapps.navegadorbro.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,32 +12,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,16 +44,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danymaxapps.navegadorbro.downloads.DownloadItem
 import com.danymaxapps.navegadorbro.downloads.DownloadStatus
-import com.danymaxapps.navegadorbro.downloads.formatBytes
-import com.danymaxapps.navegadorbro.downloads.formatSpeed
 import com.danymaxapps.navegadorbro.i18n.BroI18n
 import com.danymaxapps.navegadorbro.theme.BroColors
+import com.danymaxapps.navegadorbro.theme.BroDimens
 
 @Composable
 fun DownloadsScreen(
@@ -80,6 +72,7 @@ fun DownloadsScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     // Keep selectedIds valid if items change externally
     LaunchedEffect(items) {
@@ -116,7 +109,12 @@ fun DownloadsScreen(
                         selectedIds = emptySet()
                     },
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Cancelar selección", tint = Color.White, modifier = Modifier.size(22.dp))
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = BroI18n.tr("Cancelar selección", "Cancel selection", "Annuler la sélection"),
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
                 Text(
                     text = BroI18n.tr(
@@ -148,12 +146,17 @@ fun DownloadsScreen(
                     Icon(
                         Icons.Rounded.DeleteOutline,
                         contentDescription = BroI18n.tr("Eliminar seleccionados", "Delete selected", "Supprimer la sélection"),
-                        tint = if (selectedIds.isNotEmpty()) Color(0xFFEF4444) else BroColors.TextMuted,
+                        tint = if (selectedIds.isNotEmpty()) BroColors.DangerRed else BroColors.TextMuted,
                     )
                 }
             } else {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = BroI18n.tr("Volver", "Back", "Retour"),
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
                 Text(BroI18n.tr("Descargas", "Downloads", "Téléchargements"), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.weight(1f))
@@ -172,7 +175,11 @@ fun DownloadsScreen(
                     }
                 }
                 IconButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add link", tint = BroColors.AccentBlue)
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = BroI18n.tr("Añadir enlace", "Add link", "Ajouter un lien"),
+                        tint = BroColors.AccentBlue,
+                    )
                 }
             }
         }
@@ -209,6 +216,7 @@ fun DownloadsScreen(
                             selectedIds = if (isSelected) selectedIds - item.id else selectedIds + item.id
                         },
                         onLongPress = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             if (!selectionMode) {
                                 selectionMode = true
                                 selectedIds = setOf(item.id)
@@ -218,7 +226,11 @@ fun DownloadsScreen(
                         onResume = { onResume(item.id) },
                         onOpen = { onOpen(item) },
                         onDelete = {
-                            if (item.status == DownloadStatus.COMPLETED && item.contentUri.isNotBlank()) {
+                            val needsConfirm = (item.status == DownloadStatus.COMPLETED && item.contentUri.isNotBlank()) ||
+                                item.status == DownloadStatus.DOWNLOADING ||
+                                item.status == DownloadStatus.QUEUED ||
+                                item.status == DownloadStatus.PAUSED
+                            if (needsConfirm) {
                                 pendingDeleteItem = item
                             } else {
                                 onDelete(item.id, false)
@@ -239,10 +251,10 @@ fun DownloadsScreen(
 
         AlertDialog(
             onDismissRequest = { showBatchDeleteDialog = false },
-            containerColor = Color(0xFF141E30),
+            containerColor = BroColors.DialogBg,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(BroDimens.DialogRadius),
             title = {
                 Text(
                     BroI18n.tr(
@@ -277,7 +289,7 @@ fun DownloadsScreen(
                                 checked = alsoDeleteFiles,
                                 onCheckedChange = { alsoDeleteFiles = it },
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = Color(0xFFEF4444),
+                                    checkedColor = BroColors.DangerRed,
                                     uncheckedColor = BroColors.TextMuted,
                                     checkmarkColor = Color.White,
                                 ),
@@ -314,7 +326,7 @@ fun DownloadsScreen(
                 ) {
                     Text(
                         BroI18n.tr("Eliminar", "Delete", "Supprimer"),
-                        color = Color(0xFFEF4444),
+                        color = BroColors.DangerRed,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -323,16 +335,24 @@ fun DownloadsScreen(
     }
 
     pendingDeleteItem?.let { target ->
+        val hasStoredFile = target.status == DownloadStatus.COMPLETED && target.contentUri.isNotBlank()
+        val isActiveOrPaused = target.status == DownloadStatus.DOWNLOADING ||
+            target.status == DownloadStatus.QUEUED ||
+            target.status == DownloadStatus.PAUSED
         var alsoDeleteFile by remember(target.id) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
-            containerColor = Color(0xFF141E30),
+            containerColor = BroColors.DialogBg,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(BroDimens.DialogRadius),
             title = {
                 Text(
-                    BroI18n.tr("Eliminar descarga", "Delete download", "Supprimer le téléchargement"),
+                    if (isActiveOrPaused) {
+                        BroI18n.tr("¿Cancelar y eliminar descarga?", "Cancel and delete download?", "Annuler et supprimer ?")
+                    } else {
+                        BroI18n.tr("Eliminar descarga", "Delete download", "Supprimer le téléchargement")
+                    },
                     fontWeight = FontWeight.Bold,
                 )
             },
@@ -345,33 +365,46 @@ fun DownloadsScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { alsoDeleteFile = !alsoDeleteFile }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = alsoDeleteFile,
-                            onCheckedChange = { alsoDeleteFile = it },
-                            colors = CheckboxDefaults.colors(
-                                checkedColor = Color(0xFFEF4444),
-                                uncheckedColor = BroColors.TextMuted,
-                                checkmarkColor = Color.White,
-                            ),
-                        )
+                    if (isActiveOrPaused) {
                         Text(
                             BroI18n.tr(
-                                "Eliminar también el archivo del almacenamiento",
-                                "Also delete file from device storage",
-                                "Supprimer aussi le fichier du stockage",
+                                "Se perderá el progreso descargado hasta ahora.",
+                                "Progress downloaded so far will be lost.",
+                                "La progression téléchargée sera perdue.",
                             ),
-                            color = Color(0xFFCBD5E1),
+                            color = BroColors.TextMuted,
                             fontSize = 13.sp,
-                            lineHeight = 17.sp,
                         )
+                    }
+                    if (hasStoredFile) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { alsoDeleteFile = !alsoDeleteFile }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = alsoDeleteFile,
+                                onCheckedChange = { alsoDeleteFile = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = BroColors.DangerRed,
+                                    uncheckedColor = BroColors.TextMuted,
+                                    checkmarkColor = Color.White,
+                                ),
+                            )
+                            Text(
+                                BroI18n.tr(
+                                    "Eliminar también el archivo del almacenamiento",
+                                    "Also delete file from device storage",
+                                    "Supprimer aussi le fichier du stockage",
+                                ),
+                                color = Color(0xFFCBD5E1),
+                                fontSize = 13.sp,
+                                lineHeight = 17.sp,
+                            )
+                        }
                     }
                 }
             },
@@ -383,13 +416,13 @@ fun DownloadsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     val id = target.id
-                    val deleteFromStorage = alsoDeleteFile
+                    val deleteFromStorage = hasStoredFile && alsoDeleteFile
                     pendingDeleteItem = null
                     onDelete(id, deleteFromStorage)
                 }) {
                     Text(
                         BroI18n.tr("Eliminar", "Delete", "Supprimer"),
-                        color = Color(0xFFEF4444),
+                        color = BroColors.DangerRed,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -404,10 +437,10 @@ fun DownloadsScreen(
             trimmedUrl.substringAfter("://").substringBefore('/').isNotBlank()
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            containerColor = Color(0xFF141E30),
+            containerColor = BroColors.DialogBg,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(BroDimens.DialogRadius),
             title = { Text(BroI18n.tr("Nueva descarga multi-hilo", "New multi-thread download", "Nouveau téléchargement rapide"), fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -443,115 +476,5 @@ fun DownloadsScreen(
                 }
             },
         )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DownloadCard(
-    item: DownloadItem,
-    selectionMode: Boolean,
-    isSelected: Boolean,
-    onToggleSelect: () -> Unit,
-    onLongPress: () -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val shape = RoundedCornerShape(20.dp)
-    val accent = when (item.status) {
-        DownloadStatus.COMPLETED -> Color(0xFF10B981)
-        DownloadStatus.FAILED -> Color(0xFFFF6B6B)
-        DownloadStatus.PAUSED -> Color(0xFFF59E0B)
-        else -> Color(0xFF22D3EE)
-    }
-    val statusText = when (item.status) {
-        DownloadStatus.DOWNLOADING -> "${item.segments.size.coerceAtLeast(1)} ${BroI18n.tr("hilos", "threads", "flux")} · ${formatSpeed(item.speedBps)}"
-        DownloadStatus.QUEUED -> item.error.ifBlank { BroI18n.tr("En cola...", "Queued...", "En attente...") }
-        DownloadStatus.PAUSED -> BroI18n.tr("En pausa", "Paused", "En pause")
-        DownloadStatus.COMPLETED -> BroI18n.tr("Completado", "Completed", "Terminé")
-        DownloadStatus.FAILED -> item.error.ifBlank { BroI18n.tr("Error", "Error", "Erreur") }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (isSelected) Color(0xFF182A46) else BroColors.SurfaceDark)
-            .border(1.2.dp, if (isSelected) BroColors.AccentBlue else BroColors.DockBorder, shape)
-            .combinedClickable(
-                onClick = {
-                    if (selectionMode) onToggleSelect()
-                    else if (item.status == DownloadStatus.COMPLETED) onOpen()
-                },
-                onLongClick = onLongPress,
-            )
-            .padding(14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selectionMode) {
-                Checkbox(
-                    checked = isSelected,
-                    onCheckedChange = { onToggleSelect() },
-                    colors = CheckboxDefaults.colors(
-                        checkedColor = BroColors.AccentBlue,
-                        uncheckedColor = BroColors.TextMuted,
-                        checkmarkColor = Color.White,
-                    ),
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(item.fileName, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(2.dp))
-                val sizeInfo = if (item.totalBytes > 0) "${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}" else formatBytes(item.downloadedBytes)
-                Text("$sizeInfo · $statusText", color = accent, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (!selectionMode) {
-                when (item.status) {
-                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
-                        Icon(Icons.Rounded.Pause, contentDescription = "Pausar", tint = Color.White)
-                    }
-                    DownloadStatus.PAUSED -> IconButton(onClick = onResume) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Reanudar", tint = Color(0xFF22D3EE))
-                    }
-                    DownloadStatus.FAILED -> IconButton(onClick = onResume) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Reintentar", tint = Color(0xFFF59E0B))
-                    }
-                    DownloadStatus.COMPLETED -> IconButton(onClick = onOpen) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Abrir", tint = Color(0xFF10B981))
-                    }
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Eliminar", tint = BroColors.TextMuted)
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        // 1DM-style segmented progress bar (one bar per active thread!)
-        if (item.segments.size > 1 && item.status != DownloadStatus.COMPLETED) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                item.segments.forEach { seg ->
-                    LinearProgressIndicator(
-                        progress = { seg.progress },
-                        color = accent,
-                        trackColor = Color(0x33FFFFFF),
-                        drawStopIndicator = {},
-                        gapSize = 0.dp,
-                        modifier = Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(3.dp)),
-                    )
-                }
-            }
-        } else {
-            LinearProgressIndicator(
-                progress = { if (item.status == DownloadStatus.COMPLETED) 1f else item.progress },
-                color = accent,
-                trackColor = Color(0x33FFFFFF),
-                drawStopIndicator = {},
-                gapSize = 0.dp,
-                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
-            )
-        }
     }
 }

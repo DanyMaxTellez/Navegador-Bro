@@ -10,6 +10,7 @@ data class BroBookmark(
     val category: String,
     val pinned: Boolean = false,
     val colorArgb: Long = 0xFF1D4ED8,
+    val homeSlot: Int = -1,
 ) {
     val host: String
         get() = try {
@@ -28,6 +29,7 @@ data class BroBookmark(
         put("category", category)
         put("pinned", pinned)
         put("color", colorArgb)
+        put("homeSlot", homeSlot)
     }
 
     companion object {
@@ -40,6 +42,7 @@ data class BroBookmark(
             category = j.optString("category", "Herramientas"),
             pinned = j.optBoolean("pinned", false),
             colorArgb = j.optLong("color", 0xFF1D4ED8),
+            homeSlot = j.optInt("homeSlot", -1),
         )
     }
 }

@@ -63,6 +63,8 @@ fun StackedTabCard(
     modifier: Modifier = Modifier,
 ) {
     var dragX by remember(tab.id) { mutableFloatStateOf(0f) }
+    val animatedDragX by androidx.compose.animation.core.animateFloatAsState(targetValue = dragX, label = "tabDrag")
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val currentOnClose by rememberUpdatedState(onClose)
     val swipeThresholdPx = with(LocalDensity.current) { 110.dp.toPx() }
     val shape = RoundedCornerShape(24.dp)
@@ -83,7 +85,7 @@ fun StackedTabCard(
 
     Column(
         modifier = modifier
-            .offset { IntOffset(dragX.roundToInt(), 0) }
+            .offset { IntOffset(animatedDragX.roundToInt(), 0) }
             .shadow(12.dp, shape)
             .clip(shape)
             .background(cardColor)
@@ -91,7 +93,14 @@ fun StackedTabCard(
             .pointerInput(tab.id, swipeThresholdPx) {
                 detectHorizontalDragGestures(
                     onHorizontalDrag = { _, dx -> dragX += dx },
-                    onDragEnd = { if (abs(dragX) > swipeThresholdPx) currentOnClose() else dragX = 0f },
+                    onDragEnd = {
+                        if (abs(dragX) > swipeThresholdPx) {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                            currentOnClose()
+                        } else {
+                            dragX = 0f
+                        }
+                    },
                     onDragCancel = { dragX = 0f },
                 )
             }
@@ -100,7 +109,7 @@ fun StackedTabCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TabFavicon(tab, effectiveTint, 22.dp)
@@ -137,7 +146,7 @@ fun StackedTabCard(
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
-            IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Rounded.Close, contentDescription = BroI18n.tr("Cerrar", "Close", "Fermer"), tint = Color(0xCCFFFFFF), modifier = Modifier.size(18.dp))
             }
         }
@@ -163,7 +172,7 @@ fun StackedTabCard(
                 )
                 Text(
                     if (tab.isBroAi) BroI18n.tr("Asistente IA · Navegador Bro", "AI Assistant · Bro Browser", "Assistant IA · Navigateur Bro") else tab.url,
-                    color = Color(0x88FFFFFF),
+                    color = BroColors.TextMuted,
                     fontSize = 11.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

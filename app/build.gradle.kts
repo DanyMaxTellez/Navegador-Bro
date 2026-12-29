@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -5,14 +6,26 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val keyPropertiesFile = rootProject.file("key.properties")
+val externalKeyProps = System.getenv("BRO_KEY_PROPERTIES_PATH")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+    ?: file("${System.getProperty("user.home")}/.familia-bro-signing/navegador-bro/key.properties")
+val keyPropertiesFile = listOf(externalKeyProps, rootProject.file("key.properties"))
+    .firstOrNull { it.exists() }
 val keyProperties = Properties().apply {
-    if (keyPropertiesFile.exists()) {
+    if (keyPropertiesFile != null && keyPropertiesFile.exists()) {
         keyPropertiesFile.inputStream().use { load(it) }
     }
 }
 val releaseStorePath = keyProperties.getProperty("storeFile") ?: System.getenv("BRO_KEYSTORE_PATH")
-val releaseStoreFile = releaseStorePath?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+val releaseStoreFile = releaseStorePath?.takeIf { it.isNotBlank() }?.let { raw ->
+    val direct = file(raw)
+    when {
+        direct.isAbsolute && direct.exists() -> direct
+        keyPropertiesFile != null -> File(keyPropertiesFile.parentFile, raw)
+        else -> rootProject.file(raw)
+    }
+}
 val releaseStorePassword = keyProperties.getProperty("storePassword") ?: System.getenv("BRO_KEYSTORE_PASSWORD")
 val releaseKeyAlias = keyProperties.getProperty("keyAlias") ?: System.getenv("BRO_KEY_ALIAS")
 val releaseKeyPassword = keyProperties.getProperty("keyPassword") ?: System.getenv("BRO_KEY_PASSWORD")
@@ -29,8 +42,8 @@ android {
         applicationId = "com.danymaxapps.navegadorbro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "2.5.0"
+        versionCode = 49
+        versionName = "2.6.0"
         vectorDrawables.useSupportLibrary = true
     }
 

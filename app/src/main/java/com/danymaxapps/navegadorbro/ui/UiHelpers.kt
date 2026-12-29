@@ -67,7 +67,8 @@ fun formatBroMarkdown(
                         append(mdLabel)
                     }
                 } else {
-                    withStyle(linkStyles.style!!) { append(mdLabel) }
+                    val style = linkStyles.style
+                    if (style != null) withStyle(style) { append(mdLabel) } else append(mdLabel)
                 }
             }
             boldTok != null && boldTok.length > 4 -> {
@@ -99,7 +100,8 @@ fun formatBroMarkdown(
                         append(cleanUrl)
                     }
                 } else {
-                    withStyle(linkStyles.style!!) { append(cleanUrl) }
+                    val style = linkStyles.style
+                    if (style != null) withStyle(style) { append(cleanUrl) } else append(cleanUrl)
                 }
                 if (trailing.isNotEmpty()) append(trailing)
             }

@@ -20,48 +20,33 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Forward30
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Replay30
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -71,13 +56,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danymaxapps.navegadorbro.browser.DetectedMedia
-import com.danymaxapps.navegadorbro.browser.formatMediaTime
 import com.danymaxapps.navegadorbro.cast.TvCastController
 import com.danymaxapps.navegadorbro.cast.TvCastUiState
 import com.danymaxapps.navegadorbro.cast.TvDevice
 import com.danymaxapps.navegadorbro.cast.TvProtocol
 import com.danymaxapps.navegadorbro.i18n.BroI18n
 import com.danymaxapps.navegadorbro.theme.BroColors
+import com.danymaxapps.navegadorbro.theme.BroDimens
 
 @Composable
 fun TvRemoteScreen(
@@ -89,6 +74,16 @@ fun TvRemoteScreen(
     val ctx = LocalContext.current
     val castController = remember(ctx) { TvCastController(ctx) }
     val state by castController.state.collectAsState()
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
+
+    val requestExit = {
+        if (state.connectedDevice != null) {
+            showDisconnectConfirm = true
+        } else {
+            castController.stopAndDisconnect()
+            onClose()
+        }
+    }
 
     LaunchedEffect(castController) {
         castController.startDiscovery()
@@ -97,8 +92,7 @@ fun TvRemoteScreen(
         onDispose { castController.release() }
     }
     BackHandler(enabled = true) {
-        castController.stopAndDisconnect()
-        onClose()
+        requestExit()
     }
 
     Column(
@@ -118,11 +112,13 @@ fun TvRemoteScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = {
-                castController.stopAndDisconnect()
-                onClose()
-            }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+            IconButton(onClick = requestExit) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = BroI18n.tr("Volver", "Back", "Retour"),
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
             }
             Icon(
                 if (state.connectedDevice != null) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
@@ -145,7 +141,11 @@ fun TvRemoteScreen(
                     CircularProgressIndicator(color = Color(0xFF38BDF8), strokeWidth = 2.5.dp, modifier = Modifier.padding(10.dp).size(20.dp))
                 } else {
                     IconButton(onClick = { castController.startDiscovery() }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Buscar TVs", tint = Color(0xFF38BDF8))
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = BroI18n.tr("Buscar TVs", "Scan TVs", "Rechercher des TV"),
+                            tint = Color(0xFF38BDF8),
+                        )
                     }
                 }
             }
@@ -172,6 +172,51 @@ fun TvRemoteScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+
+    if (showDisconnectConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDisconnectConfirm = false },
+            containerColor = BroColors.DialogBg,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            shape = RoundedCornerShape(BroDimens.DialogRadius),
+            title = {
+                Text(
+                    BroI18n.tr("¿Detener reproducción en TV?", "Stop casting to TV?", "Arrêter la diffusion TV ?"),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    BroI18n.tr(
+                        "Salir de esta pantalla detendrá el video en ${state.connectedDevice?.name ?: "la TV"}.",
+                        "Leaving this screen will stop playback on ${state.connectedDevice?.name ?: "the TV"}.",
+                        "Quitter cet écran arrêtera la lecture sur ${state.connectedDevice?.name ?: "la TV"}.",
+                    ),
+                    color = BroColors.TextMuted,
+                    fontSize = 13.5.sp,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showDisconnectConfirm = false }) {
+                    Text(BroI18n.tr("Seguir viendo", "Keep casting", "Continuer"), color = BroColors.TextMuted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDisconnectConfirm = false
+                    castController.stopAndDisconnect()
+                    onClose()
+                }) {
+                    Text(
+                        BroI18n.tr("Detener y salir", "Stop & exit", "Arrêter et quitter"),
+                        color = BroColors.DangerRed,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -324,242 +369,3 @@ private fun DevicePickerBody(
     }
 }
 
-@Composable
-private fun RemoteControlBody(
-    state: TvCastUiState,
-    media: DetectedMedia,
-    onTogglePlayPause: () -> Unit,
-    onSkipBy: (Long) -> Unit,
-    onSeekTo: (Long) -> Unit,
-    onSetVolume: (Int) -> Unit,
-    onToggleMute: () -> Unit,
-    onDisconnect: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var draggingSeek by remember { mutableStateOf(false) }
-    var dragSeekFrac by remember { mutableFloatStateOf(0f) }
-    val shownFrac = if (draggingSeek) {
-        dragSeekFrac
-    } else if (state.durationMs > 0L) {
-        (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
-    } else 0f
-
-    val statusText = when {
-        state.connecting -> BroI18n.tr("Conectando con la TV...", "Connecting to TV...", "Connexion à la TV...")
-        state.isBuffering -> BroI18n.tr("Cargando en TV...", "Buffering on TV...", "Chargement sur TV...")
-        state.isPlaying -> BroI18n.tr("Reproduciendo en TV", "Playing on TV", "Lecture sur TV")
-        else -> BroI18n.tr("En pausa", "Paused", "En pause")
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Now playing card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(BroColors.SurfaceDark)
-                .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.35f), RoundedCornerShape(22.dp))
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF38BDF8).copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.connecting || state.isBuffering) {
-                    CircularProgressIndicator(color = Color(0xFF38BDF8), strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
-                } else {
-                    Icon(Icons.Rounded.Tv, null, tint = Color(0xFF38BDF8), modifier = Modifier.size(30.dp))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = media.name,
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(statusText, color = Color(0xFF38BDF8), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (state.proxyActive) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    BroI18n.tr("Proxy Wi-Fi activo · No cierres Navegador Bro", "Wi-Fi proxy active · Keep Bro Browser open", "Proxy Wi-Fi actif · Gardez Bro ouvert"),
-                    color = BroColors.TextMuted,
-                    fontSize = 11.sp,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        // Seek timeline
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Slider(
-                value = shownFrac,
-                onValueChange = { draggingSeek = true; dragSeekFrac = it },
-                onValueChangeFinished = {
-                    if (state.durationMs > 0L) onSeekTo((dragSeekFrac * state.durationMs).toLong())
-                    draggingSeek = false
-                },
-                enabled = state.durationMs > 0L,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF38BDF8),
-                    activeTrackColor = Color(0xFF38BDF8),
-                    inactiveTrackColor = Color(0x33FFFFFF),
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(
-                    formatMediaTime(if (draggingSeek) (dragSeekFrac * state.durationMs).toLong() else state.positionMs),
-                    color = BroColors.TextMuted,
-                    fontSize = 12.sp,
-                )
-                Text(
-                    if (state.durationMs > 0L) formatMediaTime(state.durationMs) else "--:--",
-                    color = BroColors.TextMuted,
-                    fontSize = 12.sp,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        // Main remote playback controls
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RemoteCircleBtn(Icons.Rounded.Replay30, "-30s", size = 46.dp) { onSkipBy(-30_000L) }
-            RemoteCircleBtn(Icons.Rounded.Replay10, "-10s", size = 50.dp) { onSkipBy(-10_000L) }
-            Box(
-                modifier = Modifier
-                    .size(74.dp)
-                    .shadow(12.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Color(0xFF38BDF8))
-                    .clickable(onClick = onTogglePlayPause),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play/Pause",
-                    tint = Color(0xFF06111F),
-                    modifier = Modifier.size(38.dp),
-                )
-            }
-            RemoteCircleBtn(Icons.Rounded.Forward10, "+10s", size = 50.dp) { onSkipBy(10_000L) }
-            RemoteCircleBtn(Icons.Rounded.Forward30, "+30s", size = 46.dp) { onSkipBy(30_000L) }
-        }
-
-        Spacer(Modifier.height(24.dp))
-
-        // TV Volume control card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(BroColors.SurfaceDark)
-                .border(1.dp, BroColors.DockBorder, RoundedCornerShape(20.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Icon(
-                    if (state.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = null,
-                    tint = if (state.isMuted) Color(0xFFF87171) else Color(0xFF38BDF8),
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    BroI18n.tr("Volumen de la TV", "TV Volume", "Volume TV"),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("${state.volume}%", color = Color(0xFF38BDF8), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RemoteCircleBtn(Icons.Rounded.Remove, "Vol-", size = 38.dp) { onSetVolume(state.volume - 5) }
-                Slider(
-                    value = state.volume / 100f,
-                    onValueChange = { onSetVolume((it * 100f).toInt()) },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF38BDF8),
-                        activeTrackColor = Color(0xFF38BDF8),
-                        inactiveTrackColor = Color(0x33FFFFFF),
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-                RemoteCircleBtn(Icons.Rounded.Add, "Vol+", size = 38.dp) { onSetVolume(state.volume + 5) }
-                RemoteCircleBtn(
-                    if (state.isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    "Mute",
-                    size = 38.dp,
-                    tint = if (state.isMuted) Color(0xFFF87171) else Color.White,
-                ) { onToggleMute() }
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-
-        // Stop & disconnect button
-        Button(
-            onClick = onDisconnect,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0x33EF4444)),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .border(1.dp, Color(0x88EF4444), RoundedCornerShape(16.dp)),
-        ) {
-            Icon(Icons.Rounded.Stop, null, tint = Color(0xFFF87171), modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(
-                BroI18n.tr("Detener y desconectar TV", "Stop & disconnect TV", "Arrêter et déconnecter"),
-                color = Color(0xFFFCA5A5),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(Modifier.height(14.dp))
-    }
-}
-
-@Composable
-private fun RemoteCircleBtn(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    desc: String,
-    size: androidx.compose.ui.unit.Dp,
-    tint: Color = Color.White,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(BroColors.DrawerSurface)
-            .border(1.dp, BroColors.DockBorder, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(size * 0.52f))
-    }
-}

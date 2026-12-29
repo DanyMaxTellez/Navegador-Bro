@@ -55,7 +55,14 @@ class DownloadRepository private constructor(context: Context) {
                 override fun onAvailable(network: Network) {
                     val caps = cm.getNetworkCapabilities(network)
                     if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == false) return
-                    resumeNetworkFailedDownloads()
+                    val onWifi = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+                    resumeNetworkFailedDownloads(onWifi)
+                }
+
+                override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                    if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                        resumeNetworkFailedDownloads(onWifi = true)
+                    }
                 }
             })
         } catch (e: Exception) {
@@ -63,11 +70,29 @@ class DownloadRepository private constructor(context: Context) {
         }
     }
 
-    private fun resumeNetworkFailedDownloads() {
+    fun isOnWifi(): Boolean {
+        return try {
+            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun resumeNetworkFailedDownloads(onWifi: Boolean = isOnWifi()) {
         _items.value
-            .filter { it.status == DownloadStatus.FAILED && it.retryableFailure && it.id !in deletedIds && !jobs.containsKey(it.id) }
+            .filter {
+                it.id !in deletedIds &&
+                    !jobs.containsKey(it.id) &&
+                    (
+                        (it.status == DownloadStatus.FAILED && it.retryableFailure && (!it.wifiOnly || onWifi)) ||
+                            (it.status == DownloadStatus.PAUSED && it.wifiOnly && it.autoResume && onWifi)
+                        )
+            }
             .forEach { item ->
-                upsert(item.copy(status = DownloadStatus.QUEUED, error = "", retryableFailure = false), saveDisk = true, allowInsert = false)
+                upsert(item.copy(status = DownloadStatus.QUEUED, error = "", retryableFailure = false, autoResume = false), saveDisk = true, allowInsert = false)
                 startJob(item.id)
             }
     }
@@ -83,6 +108,50 @@ class DownloadRepository private constructor(context: Context) {
         }
     }
 
+    data class FileProbeMeta(
+        val sizeBytes: Long = -1L,
+        val resumable: Boolean = false,
+        val suggestedName: String = "",
+        val mimeType: String = "",
+    )
+
+    suspend fun probeFileMeta(
+        url: String,
+        userAgent: String = "",
+        referer: String = "",
+        isIncognito: Boolean = false,
+    ): FileProbeMeta = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        try {
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(7, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(7, java.util.concurrent.TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .build()
+            val cookie = if (isIncognito) "" else try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .head()
+                .apply {
+                    if (userAgent.isNotBlank()) header("User-Agent", userAgent)
+                    if (cookie.isNotBlank()) header("Cookie", cookie)
+                    if (referer.isNotBlank()) header("Referer", referer)
+                }
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext FileProbeMeta()
+                val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                val acceptRanges = resp.header("Accept-Ranges").orEmpty().contains("bytes", ignoreCase = true)
+                val disp = resp.header("Content-Disposition").orEmpty()
+                val mime = resp.header("Content-Type").orEmpty().substringBefore(';').trim()
+                val guessed = if (disp.isNotBlank()) URLUtil.guessFileName(url, disp, mime) else ""
+                FileProbeMeta(sizeBytes = len, resumable = acceptRanges, suggestedName = guessed, mimeType = mime)
+            }
+        } catch (_: Exception) {
+            FileProbeMeta()
+        }
+    }
+
     fun enqueue(
         url: String,
         userAgent: String = "",
@@ -90,6 +159,9 @@ class DownloadRepository private constructor(context: Context) {
         mimeType: String = "application/octet-stream",
         threads: Int = 8,
         fileNameOverride: String = "",
+        subFolder: String? = null,
+        wifiOnly: Boolean = false,
+        notifyOnComplete: Boolean = true,
         referer: String = "",
         origin: String = "",
         extraHeaders: Map<String, String> = emptyMap(),
@@ -103,26 +175,35 @@ class DownloadRepository private constructor(context: Context) {
         if (existingActive != null) return existingActive
 
         val cleanName = fileNameOverride.trim().ifBlank { URLUtil.guessFileName(trimmedUrl, contentDisposition, mimeType) }
+        val resolvedSubFolder = subFolder ?: DownloadCategory.detect(cleanName, mimeType).folderName
         val cookie = if (isIncognito) {
             ""
         } else {
             try { CookieManager.getInstance().getCookie(trimmedUrl).orEmpty() } catch (_: Exception) { "" }
         }
+        val waitingForWifi = wifiOnly && !isOnWifi()
         val item = DownloadItem(
             id = "dl_${System.nanoTime()}",
             url = trimmedUrl,
             fileName = cleanName,
             mimeType = mimeType.ifBlank { "application/octet-stream" },
+            subFolder = resolvedSubFolder,
+            wifiOnly = wifiOnly,
+            notifyOnComplete = notifyOnComplete,
             userAgent = userAgent,
             cookie = cookie,
             referer = referer,
             origin = origin,
             extraHeaders = extraHeaders,
             threads = threads.coerceIn(1, 16),
-            status = DownloadStatus.QUEUED,
+            status = if (waitingForWifi) DownloadStatus.PAUSED else DownloadStatus.QUEUED,
+            error = if (waitingForWifi) BroI18n.tr("Esperando Wi-Fi...", "Waiting for Wi-Fi...", "En attente du Wi-Fi...") else "",
+            autoResume = waitingForWifi,
         )
         upsert(item, saveDisk = true, allowInsert = true)
-        startJob(item.id)
+        if (!waitingForWifi) {
+            startJob(item.id)
+        }
         return item
     }
 
@@ -132,15 +213,22 @@ class DownloadRepository private constructor(context: Context) {
         upsert(cur.copy(status = DownloadStatus.PAUSED, speedBps = 0L, error = "", retryableFailure = false, autoResume = false), saveDisk = true, allowInsert = false)
     }
 
+    fun pauseAllActive() {
+        val activeIds = _items.value
+            .filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
+            .map { it.id }
+        activeIds.forEach { pause(it) }
+    }
+
     fun resume(id: String) {
         if (id in deletedIds) return
         val cur = _items.value.firstOrNull { it.id == id } ?: return
         if (cur.status == DownloadStatus.DOWNLOADING) return
         val restartingFromZero = !cur.resumable && cur.downloadedBytes > 0L
         val next = if (restartingFromZero) {
-            cur.copy(status = DownloadStatus.QUEUED, downloadedBytes = 0L, error = "", retryableFailure = false)
+            cur.copy(status = DownloadStatus.QUEUED, downloadedBytes = 0L, error = "", retryableFailure = false, wifiOnly = false)
         } else {
-            cur.copy(status = DownloadStatus.QUEUED, error = "", retryableFailure = false)
+            cur.copy(status = DownloadStatus.QUEUED, error = "", retryableFailure = false, wifiOnly = false)
         }
         if (restartingFromZero) {
             mainHandler.post {
@@ -239,6 +327,7 @@ class DownloadRepository private constructor(context: Context) {
 
     private fun startJob(id: String) {
         jobs.remove(id)?.cancel()
+        DownloadService.start(appCtx)
         val job = scope.launch {
             val currentJob = coroutineContext[Job]
             try {
@@ -251,6 +340,7 @@ class DownloadRepository private constructor(context: Context) {
                             upsert(progressItem, saveDisk = false, allowInsert = false)
                         }
                         upsert(done, saveDisk = true, allowInsert = false)
+                        DownloadService.notifyCompleted(appCtx, done)
                         return@launch
                     } catch (e: CancellationException) {
                         throw e

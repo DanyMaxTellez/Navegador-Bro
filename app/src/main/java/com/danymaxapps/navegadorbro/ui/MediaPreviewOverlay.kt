@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,13 +28,17 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +69,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import coil.compose.SubcomposeAsyncImage
@@ -94,6 +101,7 @@ fun MediaPreviewOverlay(
     }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(isPlayable) }
+    var playerError by remember(media.url) { mutableStateOf<String?>(null) }
     var videoAspect by remember(media.url) { mutableFloatStateOf(16f / 9f) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -119,7 +127,14 @@ fun MediaPreviewOverlay(
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) playerError = null
                 if (player != null && player.duration > 0L) durationMs = player.duration
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                isPlaying = false
+                playerError = error.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: BroI18n.tr("No se pudo reproducir este medio", "Could not play this media", "Impossible de lire ce média")
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -171,19 +186,78 @@ fun MediaPreviewOverlay(
                             },
                         )
                     }
-                    if (isBuffering) CircularProgressIndicator(color = Color(0xFF22D3EE), strokeWidth = 3.dp)
+                    if (playerError != null) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(20.dp),
+                        ) {
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = BroColors.DangerRed, modifier = Modifier.size(40.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                playerError ?: "",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    playerError = null
+                                    isBuffering = true
+                                    player?.prepare()
+                                    player?.play()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BroColors.AccentBlue),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.size(6.dp))
+                                Text(BroI18n.tr("Reintentar", "Retry", "Réessayer"), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else if (isBuffering) {
+                        CircularProgressIndicator(color = BroColors.AccentCyan, strokeWidth = 3.dp)
+                    }
                 }
                 MediaKind.AUDIO -> {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Icon(Icons.Rounded.Audiotrack, null, tint = Color(0xFFF472B6), modifier = Modifier.size(56.dp))
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            if (isBuffering) BroI18n.tr("Cargando audio...", "Loading audio...", "Chargement audio...") else media.name,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (playerError != null) {
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = BroColors.DangerRed, modifier = Modifier.size(42.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                playerError ?: "",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    playerError = null
+                                    isBuffering = true
+                                    player?.prepare()
+                                    player?.play()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = BroColors.AccentBlue),
+                                shape = RoundedCornerShape(12.dp),
+                            ) {
+                                Text(BroI18n.tr("Reintentar", "Retry", "Réessayer"), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Icon(Icons.Rounded.Audiotrack, null, tint = Color(0xFFF472B6), modifier = Modifier.size(56.dp))
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                if (isBuffering) BroI18n.tr("Cargando audio...", "Loading audio...", "Chargement audio...") else media.name,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 MediaKind.IMAGE -> {
@@ -205,21 +279,33 @@ fun MediaPreviewOverlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(media.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            IconButton(onClick = {
-                player?.pause()
-                fullscreen = false
-                showTvRemote = true
-            }) {
-                Icon(Icons.Rounded.Cast, contentDescription = BroI18n.tr("Enviar a TV", "Cast to TV", "Diffuser sur TV"), tint = Color(0xFF38BDF8))
+            if (media.kind != MediaKind.IMAGE) {
+                IconButton(onClick = {
+                    player?.pause()
+                    fullscreen = false
+                    showTvRemote = true
+                }) {
+                    Icon(Icons.Rounded.Cast, contentDescription = BroI18n.tr("Enviar a TV", "Cast to TV", "Diffuser sur TV"), tint = Color(0xFF38BDF8))
+                }
             }
-            IconButton(onClick = { fullscreen = !fullscreen; showControls = true }) {
-                Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen, contentDescription = "Pantalla completa", tint = Color.White)
+            if (media.kind != MediaKind.AUDIO) {
+                IconButton(onClick = { fullscreen = !fullscreen; showControls = true }) {
+                    Icon(
+                        if (fullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = if (fullscreen) {
+                            BroI18n.tr("Salir de pantalla completa", "Exit fullscreen", "Quitter plein écran")
+                        } else {
+                            BroI18n.tr("Pantalla completa", "Fullscreen", "Plein écran")
+                        },
+                        tint = Color.White,
+                    )
+                }
             }
             IconButton(onClick = onDownload) {
-                Icon(Icons.Rounded.Download, contentDescription = "Descargar", tint = Color(0xFF22D3EE))
+                Icon(Icons.Rounded.Download, contentDescription = BroI18n.tr("Descargar", "Download", "Télécharger"), tint = BroColors.AccentCyan)
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cerrar", tint = Color.White)
+                Icon(Icons.Rounded.Close, contentDescription = BroI18n.tr("Cerrar", "Close", "Fermer"), tint = Color.White)
             }
         }
     }
@@ -235,20 +321,25 @@ fun MediaPreviewOverlay(
                         if (durationMs > 0L) player.seekTo((dragFrac * durationMs).toLong())
                         dragging = false
                     },
-                    colors = SliderDefaults.colors(thumbColor = Color(0xFF22D3EE), activeTrackColor = Color(0xFF22D3EE)),
-                    modifier = Modifier.fillMaxWidth().height(28.dp),
+                    colors = SliderDefaults.colors(thumbColor = BroColors.AccentCyan, activeTrackColor = BroColors.AccentCyan),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
                 )
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(formatMediaTime(if (dragging) (dragFrac * durationMs).toLong() else positionMs), color = BroColors.TextMuted, fontSize = 11.5.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White)
+                        IconButton(onClick = { player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L)) }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Rounded.Replay10, contentDescription = BroI18n.tr("Retroceder 10 s", "Rewind 10s", "Reculer 10s"), tint = Color.White)
                         }
-                        IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }, modifier = Modifier.size(40.dp)) {
-                            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = "Reproducir", tint = Color(0xFF22D3EE), modifier = Modifier.size(28.dp))
+                        IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }, modifier = Modifier.size(44.dp)) {
+                            Icon(
+                                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (isPlaying) BroI18n.tr("Pausar", "Pause", "Pause") else BroI18n.tr("Reproducir", "Play", "Lire"),
+                                tint = BroColors.AccentCyan,
+                                modifier = Modifier.size(28.dp),
+                            )
                         }
-                        IconButton(onClick = { player.seekTo(player.currentPosition + 10_000L) }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White)
+                        IconButton(onClick = { player.seekTo(player.currentPosition + 10_000L) }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Rounded.Forward10, contentDescription = BroI18n.tr("Adelantar 10 s", "Forward 10s", "Avancer 10s"), tint = Color.White)
                         }
                     }
                     Text(if (durationMs > 0L) formatMediaTime(durationMs) else "--:--", color = BroColors.TextMuted, fontSize = 11.5.sp)
@@ -295,7 +386,7 @@ fun MediaPreviewOverlay(
             ) {
                 topHeader(Modifier)
                 val bodyMod = if (media.kind == MediaKind.AUDIO) {
-                    Modifier.fillMaxWidth().height(150.dp)
+                    Modifier.fillMaxWidth().heightIn(min = 150.dp)
                 } else {
                     Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(16f / 10f)
                 }

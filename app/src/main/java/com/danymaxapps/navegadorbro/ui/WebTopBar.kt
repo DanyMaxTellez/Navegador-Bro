@@ -9,10 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -45,6 +46,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +56,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.danymaxapps.navegadorbro.i18n.BroI18n
 import com.danymaxapps.navegadorbro.theme.BroColors
 
 @Composable
@@ -107,7 +111,7 @@ fun WebTopBar(
         }
     }
     val isSecure = currentUrl.startsWith("https://")
-    val pillShape = RoundedCornerShape(22.dp)
+    val pillShape = RoundedCornerShape(24.dp)
     val incognitoPurple = Color(0xFFA855F7)
 
     LaunchedEffect(editing) {
@@ -127,7 +131,7 @@ fun WebTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .clip(pillShape)
                 .background(if (isIncognito) Color(0xFF1F1630) else BroColors.DrawerSurface)
                 .border(
@@ -142,10 +146,14 @@ fun WebTopBar(
                 .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onToggleBookmark, modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = onToggleBookmark, modifier = Modifier.size(40.dp)) {
                 Icon(
                     imageVector = if (isBookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = "Marcador",
+                    contentDescription = if (isBookmarked) {
+                        BroI18n.tr("Quitar marcador", "Remove bookmark", "Retirer des favoris")
+                    } else {
+                        BroI18n.tr("Añadir a marcadores", "Add bookmark", "Ajouter aux favoris")
+                    },
                     tint = if (isBookmarked) BroColors.GoldStar else Color(0xFFB7C5E3),
                     modifier = Modifier.size(20.dp),
                 )
@@ -154,31 +162,31 @@ fun WebTopBar(
                 if (isIncognito) {
                     Icon(
                         imageVector = Icons.Rounded.VisibilityOff,
-                        contentDescription = "Incógnito",
+                        contentDescription = BroI18n.tr("Modo incógnito", "Incognito mode", "Mode privé"),
                         tint = incognitoPurple,
                         modifier = Modifier.padding(end = 4.dp).size(16.dp),
                     )
                 } else if (isSecure) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
-                        contentDescription = "HTTPS",
+                        contentDescription = BroI18n.tr("Conexión segura HTTPS", "Secure HTTPS connection", "Connexion sécurisée HTTPS"),
                         tint = Color(0xFF8FA3CC),
                         modifier = Modifier.padding(end = 2.dp).size(14.dp),
                     )
                 }
-                IconButton(onClick = onBurnSession, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onBurnSession, modifier = Modifier.size(38.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.LocalFireDepartment,
-                        contentDescription = "Quemar sesión",
+                        contentDescription = BroI18n.tr("Quemar sesión", "Burn session", "Effacer la session"),
                         tint = Color(0xFFF97316),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .heightIn(min = 44.dp)
                     .clickable(enabled = !editing) {
                         field = TextFieldValue(currentUrl, TextRange(0, currentUrl.length))
                         editing = true
@@ -230,16 +238,29 @@ fun WebTopBar(
                             keyboard?.hide()
                         }
                     },
-                    modifier = Modifier.size(34.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = Color(0xFFB7C5E3), modifier = Modifier.size(19.dp))
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = BroI18n.tr("Limpiar", "Clear", "Effacer"),
+                        tint = Color(0xFFB7C5E3),
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
             } else {
-                IconButton(onClick = onOpenTabs, modifier = Modifier.size(32.dp)) {
+                val tabsDesc = BroI18n.tr("Pestañas ($tabCount)", "Tabs ($tabCount)", "Onglets ($tabCount)")
+                IconButton(
+                    onClick = onOpenTabs,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .semantics(mergeDescendants = true) { contentDescription = tabsDesc },
+                ) {
                     Box(
                         modifier = Modifier
-                            .size(21.dp)
-                            .border(1.7.dp, Color(0xFFDDE6F7), RoundedCornerShape(6.dp)),
+                            .widthIn(min = 22.dp)
+                            .heightIn(min = 22.dp)
+                            .border(1.7.dp, Color(0xFFDDE6F7), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 3.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -255,32 +276,39 @@ fun WebTopBar(
                     }
                 }
                 if (detectedMediaCount > 0) {
+                    val mediaDesc = BroI18n.tr(
+                        "Medios detectados ($detectedMediaCount)",
+                        "Detected media ($detectedMediaCount)",
+                        "Médias détectés ($detectedMediaCount)",
+                    )
                     Row(
                         modifier = Modifier
+                            .heightIn(min = 38.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onOpenMedia)
-                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                            .semantics(mergeDescendants = true) { contentDescription = mediaDesc }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Download,
-                            contentDescription = "Medios detectados",
-                            tint = Color(0xFF22D3EE),
+                            contentDescription = null,
+                            tint = BroColors.AccentCyan,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = detectedMediaCount.toString(),
-                            color = Color(0xFF22D3EE),
+                            color = BroColors.AccentCyan,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(start = 1.dp),
+                            modifier = Modifier.padding(start = 2.dp),
                         )
                     }
                 }
-                IconButton(onClick = onReload, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onReload, modifier = Modifier.size(40.dp)) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Actualizar",
+                        contentDescription = BroI18n.tr("Actualizar", "Reload", "Actualiser"),
                         tint = Color(0xFFB7C5E3),
                         modifier = Modifier.size(20.dp),
                     )

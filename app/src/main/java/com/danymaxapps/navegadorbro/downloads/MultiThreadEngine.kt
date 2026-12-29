@@ -52,11 +52,13 @@ class MultiThreadEngine(private val context: Context) {
             onUpdate(item)
             item = hls.download(item, partFile, onUpdate)
             val finalName = if (item.fileName.endsWith(".m3u8", true)) item.fileName.dropLast(5) + ".mp4" else item.fileName
-            val savedUri = publishToDownloads(partFile, finalName, "video/mp4")
+            val hlsFolder = item.subFolder.ifBlank { DownloadCategory.VIDEOS.folderName }
+            val savedUri = publishToDownloads(partFile, finalName, "video/mp4", hlsFolder)
             partFile.delete()
             return@withContext item.copy(
                 fileName = finalName,
                 mimeType = "video/mp4",
+                subFolder = hlsFolder,
                 status = DownloadStatus.COMPLETED,
                 speedBps = 0L,
                 contentUri = savedUri,
@@ -106,7 +108,7 @@ class MultiThreadEngine(private val context: Context) {
         }
 
         // 3. Publish finished file into Downloads via MediaStore (API 29+) or FileProvider (API 26-28)
-        val savedUri = publishToDownloads(partFile, item.fileName, item.mimeType)
+        val savedUri = publishToDownloads(partFile, item.fileName, item.mimeType, item.subFolder)
         partFile.delete()
         item.copy(
             status = DownloadStatus.COMPLETED,
@@ -310,13 +312,19 @@ class MultiThreadEngine(private val context: Context) {
         }
     }
 
-    private fun publishToDownloads(partFile: File, fileName: String, mimeType: String): String {
+    private fun publishToDownloads(partFile: File, fileName: String, mimeType: String, subFolder: String = ""): String {
         val safeName = File(fileName).name.ifBlank { "download_${System.currentTimeMillis()}.bin" }
+        val cleanSub = subFolder.trim().replace(Regex("[^A-Za-z0-9 _-]"), "").trim()
+        val relPath = if (cleanSub.isEmpty()) {
+            "${Environment.DIRECTORY_DOWNLOADS}/Navegador Bro"
+        } else {
+            "${Environment.DIRECTORY_DOWNLOADS}/Navegador Bro/$cleanSub"
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, safeName)
                 put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
-                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Navegador Bro")
+                put(MediaStore.Downloads.RELATIVE_PATH, relPath)
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
@@ -335,7 +343,8 @@ class MultiThreadEngine(private val context: Context) {
             }
         } else {
             val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
-            val dir = File(baseDir, "Navegador Bro").apply { mkdirs() }
+            val folderPath = if (cleanSub.isEmpty()) "Navegador Bro" else "Navegador Bro/$cleanSub"
+            val dir = File(baseDir, folderPath).apply { mkdirs() }
             val dest = File(dir, safeName)
             partFile.copyTo(dest, overwrite = true)
             return androidx.core.content.FileProvider.getUriForFile(

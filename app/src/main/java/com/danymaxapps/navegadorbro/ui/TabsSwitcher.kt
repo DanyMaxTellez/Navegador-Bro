@@ -26,13 +26,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,7 +86,12 @@ fun TabsSwitcherScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Volver", "Back", "Retour"),
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
                 Text(com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Pestañas", "Tabs", "Onglets"), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
                 if (incognitoMode) {
@@ -163,6 +170,7 @@ fun TabsSwitcherScreen(
                 }
             }
         }
+        var showCloseAllConfirm by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -182,8 +190,14 @@ fun TabsSwitcherScreen(
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xD91A2538))
                         .border(1.dp, Color(0x4DFFFFFF), RoundedCornerShape(999.dp))
-                        .clickable { onCloseAll(); onBack() }
-                        .padding(horizontal = 22.dp, vertical = 9.dp),
+                        .clickable {
+                            if (tabs.size <= 1) {
+                                onCloseAll(); onBack()
+                            } else {
+                                showCloseAllConfirm = true
+                            }
+                        }
+                        .padding(horizontal = 22.dp, vertical = 11.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -200,7 +214,7 @@ fun TabsSwitcherScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(48.dp)
                         .shadow(if (incognitoMode) 10.dp else 4.dp, CircleShape)
                         .clip(CircleShape)
                         .background(if (incognitoMode) Color(0xFF9333EA) else BroColors.DockGlass)
@@ -210,7 +224,11 @@ fun TabsSwitcherScreen(
                 ) {
                     Icon(
                         Icons.Rounded.VisibilityOff,
-                        contentDescription = if (incognitoMode) "Desactivar modo incógnito" else "Activar modo incógnito",
+                        contentDescription = if (incognitoMode) {
+                            com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Desactivar modo incógnito", "Disable incognito mode", "Désactiver navigation privée")
+                        } else {
+                            com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Activar modo incógnito", "Enable incognito mode", "Activer navigation privée")
+                        },
                         tint = if (incognitoMode) Color.White else Color(0xFFB7C5E3),
                         modifier = Modifier.size(21.dp),
                     )
@@ -220,7 +238,7 @@ fun TabsSwitcherScreen(
                         .clip(RoundedCornerShape(BroDimens.CardRadius))
                         .background(BroColors.DockGlass)
                         .border(1.2.dp, if (incognitoMode) Color(0xAA9333EA) else BroColors.DockBorder, RoundedCornerShape(BroDimens.CardRadius))
-                        .padding(horizontal = 20.dp, vertical = 11.dp),
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -236,16 +254,68 @@ fun TabsSwitcherScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(48.dp)
                         .shadow(8.dp, CircleShape)
                         .clip(CircleShape)
                         .background(if (incognitoMode) Color(0xFF7E22CE) else BroColors.AccentBlue)
                         .clickable { onNewTab(); onBack() },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Nueva pestaña", tint = Color.White)
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Nueva pestaña", "New tab", "Nouvel onglet"),
+                        tint = Color.White,
+                    )
                 }
             }
+        }
+        if (showCloseAllConfirm) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showCloseAllConfirm = false },
+                containerColor = BroColors.DialogBg,
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFCBD5E1),
+                shape = RoundedCornerShape(BroDimens.DialogRadius),
+                title = {
+                    Text(
+                        com.danymaxapps.navegadorbro.i18n.BroI18n.tr(
+                            "¿Cerrar las ${tabs.size} pestañas?",
+                            "Close all ${tabs.size} tabs?",
+                            "Fermer les ${tabs.size} onglets ?",
+                        ),
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Text(
+                        com.danymaxapps.navegadorbro.i18n.BroI18n.tr(
+                            "Se cerrarán todas las pestañas abiertas.",
+                            "All open tabs will be closed.",
+                            "Tous les onglets ouverts seront fermés.",
+                        ),
+                    )
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showCloseAllConfirm = false }) {
+                        Text(com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted)
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            showCloseAllConfirm = false
+                            onCloseAll()
+                            onBack()
+                        },
+                    ) {
+                        Text(
+                            com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Cerrar todo", "Close all", "Tout fermer"),
+                            color = BroColors.DangerRed,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                },
+            )
         }
     }
 }

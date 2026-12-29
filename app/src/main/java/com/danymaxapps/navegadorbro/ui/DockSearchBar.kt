@@ -7,7 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -68,6 +68,10 @@ fun DockSearchBar(
     androidx.compose.runtime.LaunchedEffect(suggestions.isNotEmpty()) {
         onSuggestionsVisibleChange(suggestions.isNotEmpty())
     }
+    androidx.activity.compose.BackHandler(enabled = focused) {
+        query = ""
+        focusManager.clearFocus()
+    }
 
     fun submit(target: String = query.trim()) {
         if (target.isEmpty()) return
@@ -87,7 +91,7 @@ fun DockSearchBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 52.dp)
                 .clip(shape)
                 .background(Brush.horizontalGradient(listOf(BroColors.SearchBlueStart, BroColors.SearchBlueEnd)))
                 .border(1.dp, Color(0x40FFFFFF), shape)
@@ -106,6 +110,8 @@ fun DockSearchBar(
                         BroI18n.tr("Buscar en Google o URL", "Search Google or URL", "Rechercher ou URL"),
                         color = Color(0xCCFFFFFF),
                         fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
                 BasicTextField(
@@ -125,7 +131,7 @@ fun DockSearchBar(
             if (query.isNotEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable { query = "" },
                     contentAlignment = Alignment.Center,
@@ -138,7 +144,7 @@ fun DockSearchBar(
                     )
                 }
             }
-            IconBtn(R.drawable.ic_dock_mic, "Voz", 22.dp, onVoiceSearch)
+            IconBtn(R.drawable.ic_dock_mic, BroI18n.tr("Búsqueda por voz", "Voice search", "Recherche vocale"), 22.dp, onVoiceSearch)
             IconBtn(R.drawable.ic_google_gemini, "Gemini", 21.dp, onGemini)
             IconBtn(R.drawable.ic_dock_qr, BroI18n.tr("Escanear QR", "Scan QR", "Scanner QR"), 21.dp, onLens)
         }
@@ -149,7 +155,7 @@ fun DockSearchBar(
 private fun IconBtn(resId: Int, desc: String, iconSize: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(36.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

@@ -1,5 +1,6 @@
 package com.danymaxapps.navegadorbro.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -110,11 +113,11 @@ fun GestureTutorialScreen(
                 ),
                 TutorialTip(
                     icon = Icons.Rounded.Refresh,
-                    title = BroI18n.tr("Deslizar derecha → Bro Feed · Abajo → Recargar", "Swipe right → Bro Feed · Pull down → Reload", "Droite → Bro Feed · Bas → Actualiser"),
+                    title = BroI18n.tr("Deslizar derecha en inicio → Bro Feed", "Swipe right on Home → Bro Feed", "Droite sur l'accueil → Bro Feed"),
                     desc = BroI18n.tr(
-                        "En el inicio, desliza hacia la derecha para abrir Bro Feed (noticias Discover con resumen Bro AI y botón Seguir). En una web, desliza abajo para recargar.",
-                        "On Home, swipe right to open Bro Feed (Discover news with Bro AI summary and Follow topics). Pull down at the top of a web page to reload.",
-                        "Sur l'accueil, glissez à droite pour ouvrir Bro Feed (actualités Discover). Tirez vers le bas sur une page pour actualiser.",
+                        "En el inicio, desliza hacia la derecha para abrir Bro Feed (noticias Discover con resumen Bro AI, Seguidos y lectura en voz alta).",
+                        "On Home, swipe right to open Bro Feed (Discover news with Bro AI summary, Following keywords, and read-aloud).",
+                        "Sur l'accueil, glissez à droite pour ouvrir Bro Feed (actualités Discover avec résumé Bro AI et lecture vocale).",
                     ),
                     accent = Color(0xFF22D3EE),
                 ),
@@ -249,11 +252,11 @@ fun GestureTutorialScreen(
                 ),
                 TutorialTip(
                     icon = Icons.Rounded.Download,
-                    title = BroI18n.tr("Siempre disponible en el menú", "Always available in the menu", "Toujours dans le menu"),
+                    title = BroI18n.tr("Ajustes al estilo launcher", "Launcher-style Settings", "Paramètres façon launcher"),
                     desc = BroI18n.tr(
-                        "Puedes volver a abrir esta guía cuando quieras desde el menú lateral → «Guía y gestos».",
-                        "You can revisit this guide anytime from the side menu → «Guide & gestures».",
-                        "Retrouvez ce guide à tout moment dans le menu latéral → «Guide et gestes».",
+                        "Mantén pulsado el fondo del inicio (o toca ⋮ → Ajustes en cualquier web) para abrir Escudo Web, Descargas, Actualizaciones y volver a ver esta guía.",
+                        "Long-press the Home background (or tap ⋮ → Settings on any web page) to open Web Shield, Downloads, Updates, and revisit this guide.",
+                        "Appuyez longuement sur l'accueil (ou ⋮ → Paramètres) pour accéder aux outils et revoir ce guide.",
                     ),
                     accent = Color(0xFF10B981),
                 ),
@@ -265,6 +268,10 @@ fun GestureTutorialScreen(
     val scope = rememberCoroutineScope()
     val current = sections[pagerState.currentPage]
     val isLast = pagerState.currentPage == sections.lastIndex
+
+    BackHandler(enabled = pagerState.currentPage > 0) {
+        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+    }
 
     Column(
         modifier = Modifier
@@ -389,19 +396,33 @@ fun GestureTutorialScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(sections.size) { idx ->
                     val selected = idx == pagerState.currentPage
+                    val pageDesc = BroI18n.tr(
+                        "Página ${idx + 1} de ${sections.size}",
+                        "Page ${idx + 1} of ${sections.size}",
+                        "Page ${idx + 1} sur ${sections.size}",
+                    )
                     Box(
                         modifier = Modifier
-                            .height(7.dp)
-                            .width(if (selected) 24.dp else 7.dp)
-                            .clip(CircleShape)
-                            .background(if (selected) current.accent else Color(0x44FFFFFF))
-                            .clickable { scope.launch { pagerState.animateScrollToPage(idx) } },
-                    )
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
+                            .semantics { contentDescription = pageDesc }
+                            .padding(horizontal = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .height(7.dp)
+                                .width(if (selected) 24.dp else 7.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) current.accent else Color(0x44FFFFFF)),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))

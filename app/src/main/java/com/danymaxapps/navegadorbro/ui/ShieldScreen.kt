@@ -21,7 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -80,7 +80,12 @@ fun ShieldScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = "Volver", tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Volver", "Back", "Retour"),
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
             }
             Icon(
                 Icons.Rounded.Shield,
@@ -249,25 +254,35 @@ fun ShieldScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Button(
+                        enabled = domainInput.isNotBlank(),
                         onClick = {
                             if (domainInput.isNotBlank()) {
                                 onAddWhitelist(domainInput)
                                 domainInput = ""
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = BroColors.AccentBlue),
-                    ) { Text(com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Añadir", "Add", "Ajouter"), color = Color.White) }
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = BroColors.AccentBlue,
+                            disabledContainerColor = BroColors.DrawerSurface,
+                            disabledContentColor = BroColors.TextMuted,
+                        ),
+                    ) { Text(com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Añadir", "Add", "Ajouter"), color = if (domainInput.isNotBlank()) Color.White else BroColors.TextMuted) }
                 }
                 if (config.whitelist.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     config.whitelist.sorted().forEach { site ->
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(site, color = Color.White, fontSize = 13.5.sp, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { onRemoveWhitelist(site) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Quitar", tint = BroColors.TextMuted, modifier = Modifier.size(16.dp))
+                            IconButton(onClick = { onRemoveWhitelist(site) }, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    Icons.Rounded.Close,
+                                    contentDescription = com.danymaxapps.navegadorbro.i18n.BroI18n.tr("Quitar", "Remove", "Retirer"),
+                                    tint = BroColors.TextMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     }
@@ -287,7 +302,7 @@ private fun ToggleCard(
     accentColor: Color = BroColors.AccentBlue,
     highlightBorder: Boolean = false,
 ) {
-    val contentAlpha = if (enabled) 1f else 0.48f
+    val contentAlpha = if (enabled) 1f else 0.65f
     Row(
         modifier = Modifier
             .fillMaxWidth()

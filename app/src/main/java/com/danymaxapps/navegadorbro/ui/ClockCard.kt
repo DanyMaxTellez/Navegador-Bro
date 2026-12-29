@@ -1,19 +1,14 @@
 package com.danymaxapps.navegadorbro.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,11 +39,12 @@ private val MONTHS_FR = arrayOf("JAN", "FÉV", "MAR", "AVR", "MAI", "JUIN", "JUI
 
 @Composable
 fun ClockCard(modifier: Modifier = Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var tick by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(15_000L)
+            delay(5_000L)
             tick = System.currentTimeMillis()
         }
     }
@@ -57,11 +53,16 @@ fun ClockCard(modifier: Modifier = Modifier) {
     val h24 = cal.get(Calendar.HOUR_OF_DAY)
     val h12 = if (h24 % 12 == 0) 12 else h24 % 12
     val min = cal.get(Calendar.MINUTE)
+    val is24h = android.text.format.DateFormat.is24HourFormat(ctx)
     val lang = com.danymaxapps.navegadorbro.i18n.BroI18n.currentLang()
-    val timeStr = when (lang) {
-        com.danymaxapps.navegadorbro.i18n.BroLang.FR -> "%02d:%02d".format(h24, min)
-        com.danymaxapps.navegadorbro.i18n.BroLang.EN -> "%02d:%02d %s".format(h12, min, if (h24 >= 12) "PM" else "AM")
-        com.danymaxapps.navegadorbro.i18n.BroLang.ES -> "%02d:%02d %s".format(h12, min, if (h24 >= 12) "p.m." else "a.m.")
+    val timeStr = if (is24h) {
+        "%02d:%02d".format(h24, min)
+    } else {
+        when (lang) {
+            com.danymaxapps.navegadorbro.i18n.BroLang.FR -> "%02d:%02d".format(h24, min)
+            com.danymaxapps.navegadorbro.i18n.BroLang.EN -> "%02d:%02d %s".format(h12, min, if (h24 >= 12) "P.M." else "A.M.")
+            com.danymaxapps.navegadorbro.i18n.BroLang.ES -> "%02d:%02d %s".format(h12, min, if (h24 >= 12) "P.M." else "A.M.")
+        }
     }
     val days = when (lang) {
         com.danymaxapps.navegadorbro.i18n.BroLang.FR -> DAYS_FR
@@ -74,44 +75,39 @@ fun ClockCard(modifier: Modifier = Modifier) {
         com.danymaxapps.navegadorbro.i18n.BroLang.ES -> MONTHS_ES
     }
     val dateStr = "${days[cal.get(Calendar.DAY_OF_WEEK) - 1]}, ${cal.get(Calendar.DAY_OF_MONTH)} ${months[cal.get(Calendar.MONTH)]}"
+        .uppercase(java.util.Locale.getDefault())
 
-    val shape = RoundedCornerShape(BroDimens.CardRadius)
+    val shape = RoundedCornerShape(28.dp)
     Column(
         modifier = modifier
-            .height(112.dp)
+            .height(94.dp)
             .shadow(8.dp, shape)
             .clip(shape)
-            .background(BroColors.ClockRed)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0xFFFF2400), Color(0xFFE61B00)),
+                ),
+            )
+            .border(1.dp, Color(0x28FFFFFF), shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = timeStr,
-                color = Color.White,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.Rounded.Schedule,
-                contentDescription = "Reloj",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp),
-            )
-        }
+        Text(
+            text = timeStr,
+            color = Color.White,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
         Text(
             text = dateStr,
-            color = Color.White,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.Bold,
+            color = Color(0xEEFFFFFF),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.3.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

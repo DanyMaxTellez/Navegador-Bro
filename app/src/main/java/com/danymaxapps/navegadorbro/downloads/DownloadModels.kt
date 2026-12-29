@@ -1,10 +1,82 @@
 package com.danymaxapps.navegadorbro.downloads
 
+import android.os.Environment
+import android.os.StatFs
+import com.danymaxapps.navegadorbro.i18n.BroI18n
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
 enum class DownloadStatus { QUEUED, DOWNLOADING, PAUSED, COMPLETED, FAILED }
+
+enum class DownloadCategory(val folderName: String) {
+    COMPRESSED("Comprimidos"),
+    VIDEOS("Videos"),
+    PHOTOS("Fotos"),
+    AUDIO("Audio"),
+    APPS("Aplicaciones"),
+    DOCUMENTS("Documentos"),
+    OTHER("Otros"),
+    ROOT("");
+
+    fun displayLabel(): String = when (this) {
+        COMPRESSED -> BroI18n.tr("Comprimidos", "Compressed", "Archives")
+        VIDEOS -> BroI18n.tr("Videos", "Videos", "Vidéos")
+        PHOTOS -> BroI18n.tr("Fotos", "Photos", "Photos")
+        AUDIO -> BroI18n.tr("Audio", "Audio", "Audio")
+        APPS -> BroI18n.tr("Aplicaciones", "Apps (APK)", "Applications")
+        DOCUMENTS -> BroI18n.tr("Documentos", "Documents", "Documents")
+        OTHER -> BroI18n.tr("Otros", "Other", "Autres")
+        ROOT -> BroI18n.tr("Raíz (Navegador Bro)", "Root (Bro Browser)", "Racine")
+    }
+
+    fun displayPath(): String = if (folderName.isBlank()) {
+        "/Download/Navegador Bro"
+    } else {
+        "/Download/Navegador Bro/$folderName"
+    }
+
+    companion object {
+        fun detect(fileName: String, mimeType: String = ""): DownloadCategory {
+            val ext = fileName.substringAfterLast('.', "").lowercase()
+            val mime = mimeType.lowercase()
+            return when {
+                ext in setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst") ||
+                    mime.contains("zip") || mime.contains("rar") || mime.contains("7z") || mime.contains("gzip") -> COMPRESSED
+                ext in setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "ts", "m4v", "3gp", "m3u8") ||
+                    mime.startsWith("video/") -> VIDEOS
+                ext in setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "svg", "heic", "heif", "avif") ||
+                    mime.startsWith("image/") -> PHOTOS
+                ext in setOf("mp3", "m4a", "wav", "flac", "ogg", "aac", "opus", "wma") ||
+                    mime.startsWith("audio/") -> AUDIO
+                ext in setOf("apk", "apks", "xapk", "aab", "exe", "msi", "dmg", "deb", "appimage") ||
+                    mime.contains("android.package-archive") -> APPS
+                ext in setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "epub", "odt", "rtf", "md") ||
+                    mime.contains("pdf") || mime.startsWith("text/") || mime.contains("document") -> DOCUMENTS
+                else -> OTHER
+            }
+        }
+    }
+}
+
+fun splitFileNameAndExt(fullName: String): Pair<String, String> {
+    val clean = fullName.substringAfterLast('/').trim().ifBlank { "archivo" }
+    val dot = clean.lastIndexOf('.')
+    return if (dot > 0 && dot < clean.lastIndex && (clean.length - dot - 1) <= 8) {
+        clean.substring(0, dot) to clean.substring(dot + 1)
+    } else {
+        clean to ""
+    }
+}
+
+fun availableStorageBytes(): Long {
+    return try {
+        val stat = StatFs(Environment.getDataDirectory().path)
+        stat.availableBytes
+    } catch (_: Exception) {
+        -1L
+    }
+}
 
 class HttpStatusException(val code: Int, message: String = "HTTP $code") : IOException(message)
 class RangeNotSupportedException : IOException("Range not supported")
@@ -47,6 +119,9 @@ data class DownloadItem(
     val url: String,
     val fileName: String,
     val mimeType: String = "application/octet-stream",
+    val subFolder: String = "",
+    val wifiOnly: Boolean = false,
+    val notifyOnComplete: Boolean = true,
     val userAgent: String = "",
     val cookie: String = "",
     val referer: String = "",
@@ -70,6 +145,7 @@ data class DownloadItem(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("url", url); put("name", fileName); put("mime", mimeType)
+        put("sub", subFolder); put("wifiOnly", wifiOnly); put("notify", notifyOnComplete)
         put("ua", userAgent); put("cookie", cookie); put("ref", referer); put("orig", origin)
         put("hdrs", JSONObject(extraHeaders))
         put("total", totalBytes); put("done", downloadedBytes); put("threads", threads)
@@ -99,6 +175,9 @@ data class DownloadItem(
                 url = j.optString("url"),
                 fileName = j.optString("name"),
                 mimeType = j.optString("mime", "application/octet-stream"),
+                subFolder = j.optString("sub", ""),
+                wifiOnly = j.optBoolean("wifiOnly", false),
+                notifyOnComplete = j.optBoolean("notify", true),
                 userAgent = j.optString("ua"),
                 cookie = j.optString("cookie"),
                 referer = j.optString("ref"),

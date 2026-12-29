@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Refresh
@@ -50,6 +50,7 @@ import com.danymaxapps.navegadorbro.data.FilterListSource
 import com.danymaxapps.navegadorbro.downloads.formatBytes
 import com.danymaxapps.navegadorbro.i18n.BroI18n
 import com.danymaxapps.navegadorbro.theme.BroColors
+import com.danymaxapps.navegadorbro.theme.BroDimens
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -65,6 +66,7 @@ fun ShieldFiltersSubScreen(
     onRemoveCustomList: (String) -> Unit,
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    var pendingRemoveSource by remember { mutableStateOf<FilterListSource?>(null) }
 
     Column(
         modifier = Modifier
@@ -79,7 +81,7 @@ fun ShieldFiltersSubScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, contentDescription = BroI18n.tr("Volver", "Back", "Retour"), tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = BroI18n.tr("Volver", "Back", "Retour"), tint = Color.White, modifier = Modifier.size(22.dp))
             }
             Text(
                 BroI18n.tr("Filtros de anuncios", "Ad filter lists", "Listes de filtres"),
@@ -89,10 +91,10 @@ fun ShieldFiltersSubScreen(
                 modifier = Modifier.weight(1f),
             )
             if (updating) {
-                CircularProgressIndicator(color = Color(0xFF22D3EE), strokeWidth = 2.5.dp, modifier = Modifier.padding(10.dp).size(22.dp))
+                CircularProgressIndicator(color = BroColors.AccentCyan, strokeWidth = 2.5.dp, modifier = Modifier.padding(10.dp).size(22.dp))
             } else {
                 IconButton(onClick = onUpdateAll) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = BroI18n.tr("Actualizar filtros", "Update filters", "Mettre à jour"), tint = Color(0xFF22D3EE))
+                    Icon(Icons.Rounded.Refresh, contentDescription = BroI18n.tr("Actualizar filtros", "Update filters", "Mettre à jour"), tint = BroColors.AccentCyan)
                 }
             }
             IconButton(onClick = { showAddDialog = true }) {
@@ -108,15 +110,57 @@ fun ShieldFiltersSubScreen(
                 FilterListRow(
                     src = src,
                     onToggle = { onToggleList(src.id) },
-                    onRemove = if (src.custom) ({ onRemoveCustomList(src.id) }) else null,
+                    onRemove = if (src.custom) ({ pendingRemoveSource = src }) else null,
                 )
             }
         }
     }
 
+    pendingRemoveSource?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRemoveSource = null },
+            containerColor = BroColors.DialogBg,
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            shape = RoundedCornerShape(BroDimens.DialogRadius),
+            title = {
+                Text(
+                    BroI18n.tr("¿Eliminar lista de filtros?", "Delete filter list?", "Supprimer la liste de filtres ?"),
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    target.name,
+                    color = BroColors.TextMuted,
+                    fontSize = 13.5.sp,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemoveSource = null }) {
+                    Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = target.id
+                    pendingRemoveSource = null
+                    onRemoveCustomList(id)
+                }) {
+                    Text(
+                        BroI18n.tr("Eliminar", "Delete", "Supprimer"),
+                        color = BroColors.DangerRed,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+        )
+    }
+
     if (showAddDialog) {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }
+        val isUrlValid = url.trim().isNotEmpty()
         val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
@@ -128,10 +172,10 @@ fun ShieldFiltersSubScreen(
         )
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            containerColor = Color(0xFF141E30),
+            containerColor = BroColors.DialogBg,
             titleContentColor = Color.White,
             textContentColor = Color(0xFFCBD5E1),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(BroDimens.DialogRadius),
             title = { Text(BroI18n.tr("Añadir lista de filtros", "Add filter list", "Ajouter une liste de filtres"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -140,12 +184,21 @@ fun ShieldFiltersSubScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (url.isNotBlank()) {
-                        onAddCustomList(name, url)
-                        showAddDialog = false
-                    }
-                }) { Text(BroI18n.tr("Añadir y descargar", "Add & download", "Ajouter et télécharger"), color = Color(0xFF38BDF8), fontWeight = FontWeight.Bold) }
+                TextButton(
+                    enabled = isUrlValid,
+                    onClick = {
+                        if (isUrlValid) {
+                            onAddCustomList(name, url.trim())
+                            showAddDialog = false
+                        }
+                    },
+                ) {
+                    Text(
+                        BroI18n.tr("Añadir y descargar", "Add & download", "Ajouter et télécharger"),
+                        color = if (isUrlValid) Color(0xFF38BDF8) else BroColors.TextMuted,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             },
             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(BroI18n.tr("Cancelar", "Cancel", "Annuler"), color = BroColors.TextMuted) } },
         )
@@ -176,7 +229,7 @@ private fun FilterListRow(src: FilterListSource, onToggle: () -> Unit, onRemove:
             modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFEF4444).copy(alpha = 0.2f)),
             contentAlignment = Alignment.Center,
         ) {
-            Text("ABP", color = Color(0xFFF87171), fontSize = 10.sp, fontWeight = FontWeight.Black)
+            Text("ABP", color = BroColors.DangerRed, fontSize = 10.sp, fontWeight = FontWeight.Black)
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -185,8 +238,8 @@ private fun FilterListRow(src: FilterListSource, onToggle: () -> Unit, onRemove:
             Text(meta, color = BroColors.TextMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onRemove != null) {
-            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = BroI18n.tr("Eliminar", "Delete", "Supprimer"), tint = Color(0xFFF87171), modifier = Modifier.size(18.dp))
+            IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = BroI18n.tr("Eliminar", "Delete", "Supprimer"), tint = BroColors.DangerRed, modifier = Modifier.size(19.dp))
             }
         }
         Switch(
